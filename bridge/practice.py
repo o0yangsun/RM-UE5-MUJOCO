@@ -2,6 +2,7 @@
 import math
 from pathlib import Path
 import os
+import random
 import xml.etree.ElementTree as ET
 
 import mujoco as mj
@@ -11,7 +12,7 @@ import car_control as cc
 ROOT = Path(__file__).resolve().parents[1]
 ARENA = ROOT / "arena"
 STOW = [0., 1.0647, 2.62, 0., 0., -1.5708]
-from rmuc_field import Field, fixture_xml, align
+from rmuc_field import Field, fixture_xml, align, CELL_CONTACTS
 from field_layout import TRAIN_CELL,NORMAL
 from vehicle_profiles import resolve_vehicle
 
@@ -21,6 +22,7 @@ from vehicle_profiles import resolve_vehicle
 TRAIN_OFFSET=np.array([-.011925,.161,0.])
 TRAIN_AXIS=np.array([0.,0.,1.])
 TRAIN_QUAT=align(NORMAL[TRAIN_CELL],TRAIN_AXIS)
+TRAIN_QUAT_FLIPPED=align(NORMAL[TRAIN_CELL],-TRAIN_AXIS)
 TRAIN_GRIP=.026
 
 
@@ -38,18 +40,20 @@ class TrainingCell:
         self.geoms=np.arange(m.body_geomadr[self.body],m.body_geomadr[self.body]+m.body_geomnum[self.body])
         self.finger_joints=[m.joint("robot/Joint_gripper_"+s) for s in ("up","down")]
         self.finger_acts=[m.actuator("robot/Joint_gripper_"+s+"_act").id for s in ("up","down")]
-        self.model.geom_conaffinity[self.geoms]=31
+        self.model.geom_conaffinity[self.geoms]=CELL_CONTACTS
         self.visible=False
         self.held=False
         self.release_armed=False
         self.release_clear_until=-1.
         self.prev=False
 
-    def spawn(self,d,grip):
+    def spawn(self,d,grip,flip=None):
         rotation=d.xmat[self.wrist].reshape(3,3)
         position=d.xpos[self.wrist]+rotation@TRAIN_OFFSET
         quat=np.empty(4)
-        mj.mju_mulQuat(quat,d.xquat[self.wrist],TRAIN_QUAT)
+        flip=random.choice((False,True)) if flip is None else flip
+        relative=TRAIN_QUAT_FLIPPED if flip else TRAIN_QUAT
+        mj.mju_mulQuat(quat,d.xquat[self.wrist],relative)
         d.eq_active[self.park]=0
         d.eq_active[self.weld]=0
         d.qpos[self.q:self.q+3]=position
@@ -61,16 +65,17 @@ class TrainingCell:
             d.qvel[joint.dofadr[0]]=0.
         # Avoid fighting the gripper pads while the training weld is active.
         # Field, rival and other energy-unit contacts remain enabled.
-        self.model.geom_conaffinity[self.geoms]=31&~2
+        self.model.geom_conaffinity[self.geoms]=CELL_CONTACTS&~2
+        self.model.eq_data[self.weld,6:10]=relative
         d.eq_active[self.weld]=1
         self.visible=self.held=True
         self.release_clear_until=-1.
         self.release_armed=grip<.018
         mj.mj_forward(self.model,d)
 
-    def step(self,d,keys,grip):
+    def step(self,d,keys,grip,attached=False):
         pressed=bool(keys&cc.KEY_SPAWN)
-        if pressed and not self.prev:
+        if pressed and not self.prev and not attached:
             self.spawn(d,grip)
         self.prev=pressed
         if self.held:
@@ -86,7 +91,7 @@ class TrainingCell:
             else:
                 d.ctrl[self.finger_acts]=TRAIN_GRIP
         elif self.release_clear_until>=0 and d.time>=self.release_clear_until:
-            self.model.geom_conaffinity[self.geoms]=31
+            self.model.geom_conaffinity[self.geoms]|=2
             self.release_clear_until=-1.
 
     def flags(self):
@@ -111,12 +116,14 @@ class Round:
 
     def control(self,data,keys,joints,connected=True,grip=None):
         self.field.step(data, keys if connected else keys & 64)
+        if self.training_cell.visible and not self.training_cell.held and data.eq_active[self.training_cell.park]:
+            self.training_cell.visible=False
         if self.opponent_mode=="patrol":
             self.bot.auto(data)
         else:
             self.bot.drive(data,0.,0.,0.)
         self.player.apply(data,keys if self.field.left else keys & 64,joints,grip)
-        self.training_cell.step(data,keys if connected else 0,self.player.grip_target)
+        self.training_cell.step(data,keys if connected else 0,self.player.grip_target,self.field.is_attached(TRAIN_CELL))
 
     def update(self,data,keys):
         f=self.field
@@ -124,15 +131,23 @@ class Round:
         self.flags[44]=f.status() | (int(self.player.grip_target>.017)<<10)
         self.flags[15]=1 | (round(100*f.extension[f.side])<<1) | (f.phase[f.side]<<8)
         self.flags[TRAIN_CELL]=self.training_cell.flags()
+        for k in range(58,70):
+            self.flags[k]=int(k not in f.consumed)
+        for side in range(2):
+            self.flags[70+side]=1|(f.stage[side]<<1)|(min(2047,f.completed[side])<<5)
+            self.flags[72+side]=1|(min(16383,round(1000*max(0.,f.depth[side])))<<1)|(int(data.time<f.confirm_block_until[side])<<15)
         for i,q in enumerate(self.player.joint_q):
             deg=math.degrees(data.qpos[q])
+            if i==5:
+                deg=math.remainder(deg,360.)
             self.flags[4+2*i]=1 | (max(0,min(32767,round((deg+240)*50)))<<1)
 
 
 def practice_arena():
     cache = ROOT / "verify/results/practice_v2.xml"
     sources = [Path(__file__), *ARENA.glob("*.xml")]
-    if cache.exists() and cache.stat().st_mtime_ns > max(p.stat().st_mtime_ns for p in sources):
+    source_stamp=max(p.stat().st_mtime_ns for p in sources)
+    if cache.exists() and cache.stat().st_mtime_ns > source_stamp:
         return cache
     original = mj.MjModel.from_xml_path(str(ARENA / "model.xml"))
     data = mj.MjData(original)
@@ -181,7 +196,13 @@ def practice_arena():
     cache.parent.mkdir(exist_ok=True, parents=True)
     temp = cache.with_suffix(f".{os.getpid()}.tmp")
     ET.ElementTree(scene).write(temp, encoding="utf-8")
-    temp.replace(cache)
+    try:
+        temp.replace(cache)
+    except PermissionError:
+        # Another publisher may have just built and opened the same cache.
+        if not cache.exists() or cache.stat().st_mtime_ns<=source_stamp:
+            raise
+        temp.unlink()
     return cache
 
 
@@ -301,8 +322,10 @@ class Drive(cc.CarController):
         boost=1.65 if keys & cc.KEY_SPRINT else 1.
         self.drive(data, f*.95*boost/scale, l*.80*boost/scale, r*1.8)
         for a, angle in zip(self.arm_acts, joints):
-            lo, hi = self.model.actuator_ctrlrange[a]
-            data.ctrl[a] = min(hi, max(lo, angle))
+            if self.model.actuator_ctrllimited[a]:
+                lo, hi = self.model.actuator_ctrlrange[a]
+                angle=min(hi, max(lo, angle))
+            data.ctrl[a] = angle
         self.grip_target = (.035 if keys & 64 else 0.) if grip is None else float(np.clip(grip,0.,.035))
         # A keyboard toggle gives a stable endpoint. Rate-limit the actuator
         # request to avoid a discontinuous force application at the pads.

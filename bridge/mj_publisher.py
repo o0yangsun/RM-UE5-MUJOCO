@@ -209,8 +209,9 @@ def main() -> int:
                         hardware_live = targets is not None
                         if targets:
                             desired, _encoder_grip = targets
-                            desired = [max(lo,min(hi,x)) for x,(lo,hi) in
-                                       zip(desired,model.actuator_ctrlrange[car.arm_acts])]
+                            desired = [max(lo,min(hi,x)) if limited else x
+                                       for x,(lo,hi),limited in zip(desired,
+                                       model.actuator_ctrlrange[car.arm_acts],model.actuator_ctrllimited[car.arm_acts])]
                             hardware_joints = [old+max(-.018,min(.018,new-old))
                                                for old,new in zip(hardware_joints,desired)]
                         elif resetting:

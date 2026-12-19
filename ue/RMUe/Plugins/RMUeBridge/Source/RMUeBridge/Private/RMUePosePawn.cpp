@@ -86,6 +86,7 @@ void ARMUePosePawn::SetupPlayerInputComponent(UInputComponent* PlayerInputCompon
         PlayerInputComponent->BindKey(EKeys::Tab, IE_Pressed, this, &ARMUePosePawn::Side);
         PlayerInputComponent->BindKey(EKeys::U, IE_Pressed, this, &ARMUePosePawn::ReleaseUnit);
         PlayerInputComponent->BindKey(EKeys::P, IE_Pressed, this, &ARMUePosePawn::SpawnTrainingCell);
+        PlayerInputComponent->BindKey(EKeys::C, IE_Pressed, this, &ARMUePosePawn::ConfirmAssembly);
         PlayerInputComponent->BindKey(EKeys::Enter, IE_Pressed, this, &ARMUePosePawn::StartMatch);
         PlayerInputComponent->BindKey(EKeys::M, IE_Pressed, this, &ARMUePosePawn::FieldView);
     }
@@ -151,9 +152,11 @@ void ARMUePosePawn::Tick(float DeltaSeconds)
             bHoming = false;
             const float Dir = PC->IsInputKeyDown(EKeys::RightBracket) ? 1.0f : -1.0f;
             const int32 J = FMath::Clamp(SelectedJoint - 1, 0, kJointCount - 1);
-            static constexpr float MinJ[] = {-3.05f,-1.22173f,0,-3.14159f,-2.09f,-3.14f};
-            static constexpr float MaxJ[] = {3.05f,1.5708f,2.62f,3.14159f,2.09f,3.14f};
-            Joints[J] = FMath::Clamp(Joints[J] + Dir * (PC->IsInputKeyDown(EKeys::LeftShift) ? .15f : .9f) * FMath::Min(.08f,DeltaSeconds), MinJ[J], MaxJ[J]);
+            // HTML firmware bounds transformed to CAD joint coordinates.
+            static constexpr float MinJ[] = {-2.4f,-1.052802449f,-.032006122f,-3.14f,-.69813f};
+            static constexpr float MaxJ[] = {2.4f,1.097197551f,2.667993878f,3.14f,.69813f};
+            Joints[J] += Dir * (bShift ? .15f : .9f) * FMath::Min(.08f,DeltaSeconds);
+            if (J<5) Joints[J] = FMath::Clamp(Joints[J],MinJ[J],MaxJ[J]);
         }
     }
 
@@ -163,8 +166,9 @@ void ARMUePosePawn::Tick(float DeltaSeconds)
         bHoming = false;
         for (int i=0;i<6;++i)
         {
-            Joints[i] = FMath::FInterpConstantTo(Joints[i], Targets[i], DeltaSeconds, .8f);
-            bHoming |= !FMath::IsNearlyEqual(Joints[i],Targets[i]);
+            const float Target=i==5 ? Joints[i]+FMath::FindDeltaAngleRadians(Joints[i],Targets[i]) : Targets[i];
+            Joints[i] = FMath::FInterpConstantTo(Joints[i], Target, DeltaSeconds, .8f);
+            bHoming |= !FMath::IsNearlyEqual(Joints[i],Target);
         }
     }
     if (ResetUntil > FPlatformTime::Seconds())

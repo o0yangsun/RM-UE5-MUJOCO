@@ -70,7 +70,7 @@ def main():
                 if time.monotonic() > deadline:
                     raise TimeoutError("MuJoCo did not load the arena within 120 seconds")
                 time.sleep(0.1)
-            print("WASD move, Shift boost, Q/E rotate, V stereo/chase/observer, M field, Tab side, B armor, F core, Shift+F level, Shift+U core step, U release, P training cell, Enter start, T reset. Close game to stop.")
+            print("WASD move, Shift boost, Q/E rotate, V stereo/chase/observer, M field, Tab side, B armor, F core, Shift+F level, C confirm assembly, Shift+U preview, U release, P training cell, Enter start, T reset. Close game to stop.")
             if args.controller:
                 print("Feetech control: six arm axes; G opens/closes gripper. J7 is read only.")
             else:

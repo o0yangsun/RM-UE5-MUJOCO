@@ -81,6 +81,10 @@ public:
     uint16 Station = 0;
     int32 Progress = 0;
     int32 CorePhase = 0;
+    int32 AssemblyStage = 0;
+    int32 AssemblyCount = 0;
+    int32 AssemblyDepth = 0;
+    bool bAssemblyRejected = false;
     uint16 TrainingCellState = 0;
     float JointAngle[6] = {};
 

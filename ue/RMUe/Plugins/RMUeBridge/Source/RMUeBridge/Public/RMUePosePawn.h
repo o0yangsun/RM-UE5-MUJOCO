@@ -81,6 +81,7 @@ private:
     }
     void ToggleControls() { bShowControls=!bShowControls; }
     void SpawnTrainingCell() { PressedSinceSend |= 65536; }
+    void ConfirmAssembly() { PressedSinceSend |= 131072; }
     void Home();
     void RunTrial();
     bool bHoming = false;

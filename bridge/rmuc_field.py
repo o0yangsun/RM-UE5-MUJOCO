@@ -5,13 +5,21 @@ import numpy as np
 import mujoco as mj
 from field_layout import ARM,FRAME,NORMAL,ORIGINS,PEG,TRAIN_CELL
 
+CELL_IDS=(*range(58,70),TRAIN_CELL)
+SOCKET_MOUTH=-.073
+INSERT_DEPTH=.095             # nominal 100 mm, allowing for CAD lip and clearance
+PIN_RADIUS=.0175
+Q_GOAL=math.radians(30)
+PIN_CONTACT_BITS=(32,64)
+CELL_CONTACTS=31|PIN_CONTACT_BITS[0]|PIN_CONTACT_BITS[1]
+
 def vec(a):
     return " ".join(map(str,a))
 
 def cell_shell(k,n):
     along=np.array([1.,0.,0.])
     across=np.cross(n,along)
-    collision='contype="16" conaffinity="31" friction="1 .006 .001"'
+    collision=f'contype="16" conaffinity="{CELL_CONTACTS}" friction="1 .006 .001"'
     shell=[]
     # CAD radii: the socket flange is about 41 mm, the ribbed waist 33 mm,
     # and the closed end flange 48 mm. Model these separately so the
@@ -31,6 +39,31 @@ def cell_shell(k,n):
     shell.append(f'<geom name="cell{k}_cap" type="cylinder" fromto="{vec(.045*n)} {vec(.075*n)}" size=".046" {collision}/>')
     return "".join(shell)
 
+
+def core_mechanics(side):
+    """Three physical axes under the moving core: slide, Q disk, P pin."""
+    k=70+side
+    n=FRAME[:,0]*(1-2*side)
+    p_axis=-FRAME[:,1]*(1-2*side)
+    offset=ORIGINS[k]-ORIGINS[52+3*side]
+    tip=PEG[side]-ORIGINS[k]
+    contact=PIN_CONTACT_BITS[side]
+    return f'''<body name="part{k}" pos="{vec(offset)}" gravcomp="1">
+      <joint name="slide{side}" type="slide" axis="0 0 1" range="0 .15" limited="true" damping="4" armature=".01"/>
+      <inertial pos="0 0 0" mass=".65" diaginertia=".003 .003 .003"/>
+      <geom type="box" pos="{vec(-.025*n)}" size=".02 .05 .055" euler="0 0 {-math.pi/4}" contype="{contact}" conaffinity="6"/>
+      <body name="disk{side}" gravcomp="1">
+        <joint name="rotateq{side}" type="hinge" axis="{vec(n)}" range="-.70 .70" limited="true" damping=".025" armature=".001"/>
+        <inertial pos="0 0 0" mass=".25" diaginertia=".002 .002 .002"/>
+        <body name="part{72+side}" gravcomp="1">
+          <joint name="rotatep{side}" type="hinge" axis="{vec(p_axis)}" range="0 {math.pi/2}" limited="true" damping=".06" armature=".001"/>
+          <inertial pos="{vec(.04*n)}" mass=".35" diaginertia=".0015 .0015 .0015"/>
+          <geom type="box" size=".012 .047 .047" euler="0 0 {-math.pi/4}" contype="{contact}" conaffinity="6"/>
+          <geom name="assemblypin{side}" type="cylinder" fromto="{vec(.012*n)} {vec(tip)}" size="{PIN_RADIUS}" contype="{contact}" conaffinity="6" friction=".8 .006 .001"/>
+        </body>
+      </body>
+    </body>'''
+
 def fixture_xml():
     parts=[]
     locks=[]
@@ -44,13 +77,7 @@ def fixture_xml():
             locks.append(f'<weld name="train_park" body1="part{k}" anchor="{vec(p)}" solref=".009 1"/>')
             continue
         if k>=70:
-            side=(k-70)%2
-            n=FRAME[:,0]*(1-2*side)
-            if k<72:
-                box(-.025*n,[.02,.05,.055],-math.pi/4)
-            else:
-                box([0,0,0],[.012,.047,.047],-math.pi/4)
-                geom.append(f'<geom name="assemblypin{side}" type="cylinder" fromto="{vec(.018*n)} {vec(PEG[side]-p)}" size=".0175" contype="8" conaffinity="22"/>')
+            continue
         elif k==43:
             for i in range(5):
                 a=i*math.tau/5
@@ -66,7 +93,14 @@ def fixture_xml():
             box([0,0,0],[.078,.202,.292],math.atan2(n[1],n[0]))
         elif k<58:
             if (k-52)%3==0:
-                box([0,0,0],[.064,.208,.258],-math.pi/4)
+                # The face is open around the carriage track. A solid box
+                # across the slot would obstruct the inserted cell as P flips.
+                sign=1-2*((k-52)//3)
+                n=FRAME[:,0]*sign
+                lateral=FRAME[:,1]*sign
+                for edge in (-1,1):
+                    box(edge*.167*lateral,[.064,.041,.258],-math.pi/4)
+                box(-.035*n,[.035,.126,.258],-math.pi/4)
             else:
                 q=ARM[(k-52)//3]
                 i=(k-52)%3
@@ -80,7 +114,16 @@ def fixture_xml():
             parts.append(f'<body name="part{k}" pos="{vec(p)}"><freejoint name="free{k}"/><inertial pos="0 0 0" mass=".4" diaginertia=".0009 .0009 .0009"/>{cell_shell(k,n)}</body>')
             locks.append(f'<weld name="lock{k}" body1="part{k}" anchor="{vec(p)}" solref=".009 1"/>')
             continue
-        parts.append(f'<body name="part{k}" pos="{vec(p)}" mocap="true">{"".join(geom)}</body>')
+        mechanism=core_mechanics((k-52)//3) if k in (52,55) else ""
+        parts.append(f'<body name="part{k}" pos="{vec(p)}" mocap="true">{"".join(geom)}{mechanism}</body>')
+    for k in CELL_IDS:
+        for side in range(2):
+            locks.append(f'<weld name="mount{side}_{k}" body1="part{72+side}" body2="part{k}" active="false" solref=".012 1"/>')
+        if k!=TRAIN_CELL:
+            locks.append(f'<weld name="spent{k}" body1="part{k}" active="false" solref=".009 1"/>')
+    for side in range(2):
+        for name in ("slide","rotatep","rotateq"):
+            locks.append(f'<joint name="hold_{name}{side}" joint1="{name}{side}" polycoef="0 0 0 0 0" solref=".008 1"/>')
     return '<mujoco><compiler angle="radian"/><worldbody>'+''.join(stationary+parts)+'</worldbody><equality>'+''.join(locks)+'</equality></mujoco>'
 
 def smooth(x):
@@ -146,14 +189,38 @@ def arm_pose(side,parameters):
 
 class Field:
     CORE,RUNE,BASE,STOP,TEAM,RELEASE,START=256,512,1024,2048,4096,8192,16384
+    CONFIRM=1<<17
+    IDLE,READY,INSERTED,LIFTED,FLIPPED,ALIGNED,RECOVERING,SUCCESS,FAILED=range(9)
     def __init__(self,m,d):
         self.model=m
-        self.mocap={k:m.body(f"field/part{k}").mocapid[0] for k in (*range(43,58),*range(70,74))}
+        self.mocap={k:m.body(f"field/part{k}").mocapid[0] for k in range(43,58)}
         self.locks=[m.equality(f"field/lock{k}").id for k in range(58,70)]
         self.cell_bodies=[m.body(f"field/part{k}").id for k in range(58,70)]
         self.cell_geoms={g:slot for slot,b in enumerate(self.cell_bodies)
                          for g in range(m.body_geomadr[b],m.body_geomadr[b]+m.body_geomnum[b])}
         self.cell_axes=np.array([NORMAL[k] for k in range(58,70)])
+        self.cells={k:m.body(f"field/part{k}").id for k in CELL_IDS}
+        self.mounts=[{k:m.equality(f"field/mount{s}_{k}").id for k in CELL_IDS} for s in range(2)]
+        self.pins=[m.body(f"field/part{72+s}").id for s in range(2)]
+        self.axes=[[m.joint(f"field/{name}{s}") for name in ("slide","rotatep","rotateq")] for s in range(2)]
+        self.axis_q=[[j.qposadr[0] for j in row] for row in self.axes]
+        self.axis_v=[[j.dofadr[0] for j in row] for row in self.axes]
+        self.axis_hold=[[m.equality(f"field/hold_{name}{s}").id for name in ("slide","rotatep","rotateq")] for s in range(2)]
+        self.mounted=[None,None]
+        self.stage=[self.IDLE,self.IDLE]
+        self.depth=[0.,0.]
+        self.completed=[0,0]
+        self.eligible=[set(),set()]
+        self.seat_time=[None,None]
+        self.align_time=[None,None]
+        self.pull_time=[None,None]
+        self.failed_until=[0.,0.]
+        self.confirm_block_until=[0.,0.]
+        self.consumed=set()
+        for k,b in self.cells.items():
+            geoms=slice(m.body_geomadr[b],m.body_geomadr[b]+m.body_geomnum[b])
+            m.geom_contype[geoms]=16
+            m.geom_conaffinity[geoms]=CELL_CONTACTS
         self.contact_wrench=np.zeros(6)
         self.demo_pulls={}
         self.base=[0.,0.]
@@ -195,6 +262,197 @@ class Field:
         self.slide_from[side]=self.slide_pose[side].copy()
         self.slide_to[side]=np.asarray(target,dtype=float)
         self.slide_motion[side]=0.
+
+    def is_attached(self,k):
+        return k in self.mounted
+
+    def insertion(self,d,side,k):
+        """Depth and radial errors at the actual socket opening and pin tip."""
+        pin=self.pins[side]
+        body=self.cells[k]
+        R=d.xmat[pin].reshape(3,3)
+        vector=R@(PEG[side]-ORIGINS[70+side])
+        n=vector/np.linalg.norm(vector)
+        tip=d.xpos[pin]+vector
+        axis=d.xmat[body].reshape(3,3)@NORMAL[k]
+        mouth=d.xpos[body]+SOCKET_MOUTH*axis
+        delta=tip-mouth
+        depth=float(delta@axis)
+        radial=float(np.linalg.norm(delta-depth*axis))
+        entry=tip-n*depth-mouth
+        entry_error=float(np.linalg.norm(entry-(entry@axis)*axis))
+        return depth,radial,entry_error,float(axis@n)
+
+    def attach_cell(self,d,side,k):
+        body,pin=self.cells[k],self.pins[side]
+        e=self.mounts[side][k]
+        rel=d.xmat[pin].reshape(3,3).T@(d.xpos[body]-d.xpos[pin])
+        inverse=np.empty(4); quaternion=np.empty(4)
+        mj.mju_negQuat(inverse,d.xquat[pin])
+        mj.mju_mulQuat(quaternion,inverse,d.xquat[body])
+        self.model.eq_data[e,3:10]=np.r_[rel,quaternion]
+        d.eq_active[e]=1
+        # The seated parts are now one mechanically retained assembly.
+        # Avoid solver forces between its own socket and pin while retaining
+        # collisions with all other field, robot and cell geometry.
+        geoms=slice(self.model.body_geomadr[body],self.model.body_geomadr[body]+self.model.body_geomnum[body])
+        self.model.geom_conaffinity[geoms]&=~PIN_CONTACT_BITS[side]
+        self.mounted[side]=k
+        self.stage[side]=self.INSERTED
+        self.seat_time[side]=d.time
+        self.align_time[side]=None
+        self.pull_time[side]=None
+
+    def consume_cell(self,d,side):
+        k=self.mounted[side]
+        if k is None:
+            return
+        d.eq_active[self.mounts[side][k]]=0
+        joint=self.model.joint(f"field/free{k}")
+        q,v=joint.qposadr[0],joint.dofadr[0]
+        park=ORIGINS[TRAIN_CELL]+np.array([0.,0.,0. if k==TRAIN_CELL else 1.+k])
+        d.qpos[q:q+7]=np.r_[park,[1.,0.,0.,0.]]
+        d.qvel[v:v+6]=0.
+        b=self.cells[k]
+        geoms=slice(self.model.body_geomadr[b],self.model.body_geomadr[b]+self.model.body_geomnum[b])
+        self.model.geom_conaffinity[geoms]|=PIN_CONTACT_BITS[side]
+        d.xfrc_applied[b]=0.
+        if k==TRAIN_CELL:
+            d.eq_active[self.model.equality("field/train_park").id]=1
+        else:
+            e=self.model.equality(f"field/spent{k}").id
+            # World weld; its body-to-world relative transform is the inverse
+            # of the parked free body's pose.
+            self.model.eq_data[e,3:10]=np.r_[-park,[1.,0.,0.,0.]]
+            d.eq_active[e]=1
+            self.consumed.add(k)
+        self.mounted[side]=None
+
+    def mount_force(self,d,side,k):
+        mask=(d.efc_type==mj.mjtConstraint.mjCNSTR_EQUALITY)&(d.efc_id==self.mounts[side][k])
+        if not np.any(mask):
+            return 0.
+        force=np.zeros(self.model.nv)
+        mj.mj_mulJacTVec(self.model,d,force,np.where(mask,d.efc_force,0.))
+        joint=self.model.joint(f"field/free{k}")
+        axis=d.xmat[self.cells[k]].reshape(3,3)@NORMAL[k]
+        return -float(force[joint.dofadr[0]:joint.dofadr[0]+3]@axis)
+
+    def update_assembly(self,d,side,confirm,grip_open):
+        confirm=confirm and d.time>=self.confirm_block_until[side]
+        stage=self.stage[side]
+        k=self.mounted[side]
+        if stage==self.RECOVERING:
+            if self.motion[side]>=1 and self.slide_motion[side]>=1 and np.max(np.abs(d.qpos[self.axis_q[side]]))<.015:
+                self.consume_cell(d,side)
+                self.target[side]=False
+                self.command_core(side,CORE_HOME)
+                self.stage[side]=self.SUCCESS
+            return
+        if k is None:
+            if confirm and self.target[side]:
+                self.confirm_block_until[side]=d.time+1.
+            if not self.target[side] or self.motion[side]<1 or self.slide_motion[side]<1 or self.phase[side]:
+                self.eligible[side].clear()
+                return
+            if stage==self.FAILED and d.time<self.failed_until[side]:
+                return
+            self.stage[side]=self.READY
+            self.depth[side]=0.
+            for k,b in self.cells.items():
+                if k in self.consumed or self.is_attached(k):
+                    continue
+                if k!=TRAIN_CELL and d.eq_active[self.locks[k-58]]:
+                    continue
+                if k==TRAIN_CELL and d.eq_active[self.model.equality("field/train_park").id]:
+                    continue
+                if np.linalg.norm(d.xpos[b]-d.xpos[self.pins[side]])>.35:
+                    self.eligible[side].add(k)
+                    continue
+                depth,radial,entry,cosine=self.insertion(d,side,k)
+                if depth<.025 or radial>.045 or cosine<.9:
+                    self.eligible[side].add(k)
+                if cosine>.95 and radial<.035 and entry<.035:
+                    self.depth[side]=max(self.depth[side],depth)
+                if k in self.eligible[side] and INSERT_DEPTH<=depth<=.118 and radial<.0035 and entry<.0035 and cosine>math.cos(math.radians(5)):
+                    self.attach_cell(d,side,k)
+                    break
+            return
+        depth,radial,entry,cosine=self.insertion(d,side,k)
+        self.depth[side]=max(0.,depth)
+        # The magnetic seat retains the cell until an actual axial extraction
+        # load is sustained. Do not trigger it on the first constraint solve.
+        if d.time-self.seat_time[side]>.15 and self.mount_force(d,side,k)>10.:
+            if self.pull_time[side] is None:
+                self.pull_time[side]=d.time
+        else:
+            self.pull_time[side]=None
+        if depth<.065 or radial>.02 or cosine<.9 or (self.pull_time[side] is not None and d.time-self.pull_time[side]>.08):
+            print(f"[exchange] side={side} cell={k} released depth={depth:.3f} radial={radial:.3f} alignment={cosine:.3f} pull={self.mount_force(d,side,k):.1f}N",flush=True)
+            d.eq_active[self.mounts[side][k]]=0
+            body=self.cells[k]
+            geoms=slice(self.model.body_geomadr[body],self.model.body_geomadr[body]+self.model.body_geomnum[body])
+            self.model.geom_conaffinity[geoms]|=PIN_CONTACT_BITS[side]
+            self.mounted[side]=None
+            self.stage[side]=self.FAILED
+            self.failed_until[side]=d.time+.6
+            self.eligible[side].clear()
+            self.slide_pose[side]=d.qpos[self.axis_q[side]]*[1.,180/math.pi,180/math.pi]
+            self.command_slide(side,[0,0,0])
+            return
+        lift,p,q=d.qpos[self.axis_q[side]]
+        level=self.level[side]
+        if level>=2 and lift>=CORE_LIFT[level]-.004:
+            self.stage[side]=max(self.stage[side],self.LIFTED)
+        if level==3 and self.stage[side]>=self.LIFTED and p>=math.radians(88):
+            self.stage[side]=max(self.stage[side],self.FLIPPED)
+        if level==3 and self.stage[side]>=self.FLIPPED:
+            if abs(q-Q_GOAL)<math.radians(2):
+                if self.align_time[side] is None:
+                    self.align_time[side]=d.time
+                if d.time-self.align_time[side]>=.4:
+                    self.stage[side]=self.ALIGNED
+            else:
+                self.align_time[side]=None
+                self.stage[side]=self.FLIPPED
+        required=(self.INSERTED,self.LIFTED,self.ALIGNED)[level-1]
+        # Confirmation must reflect the current measured pose, and an open
+        # gripper leaves the fixture free to recover without dragging the arm.
+        seated=depth>=INSERT_DEPTH-.004 and radial<.005 and entry<.005 and cosine>.99
+        lifted=level==1 or lift>=CORE_LIFT[level]-.005
+        rotated=level<3 or (p>=math.radians(87) and abs(q-Q_GOAL)<math.radians(2))
+        if confirm and grip_open and self.stage[side]>=required and seated and lifted and rotated:
+            self.completed[side]+=1
+            self.stage[side]=self.RECOVERING
+            self.slide_pose[side]=d.qpos[self.axis_q[side]]*[1.,180/math.pi,180/math.pi]
+            self.command_slide(side,[0,0,0])
+            self.command_core(side,CORE_RECOVERY)
+        elif confirm:
+            self.confirm_block_until[side]=d.time+1.
+
+    def drive_mechanism(self,d,side):
+        q=d.qpos[self.axis_q[side]]
+        velocity=d.qvel[self.axis_v[side]]
+        target=self.slide_pose[side]*[1.,math.pi/180,math.pi/180]
+        locked=np.ones(3,dtype=bool)
+        forces=np.zeros(3)
+        stage=self.stage[side]
+        if self.mounted[side] is not None and stage!=self.RECOVERING:
+            level=self.level[side]
+            target=np.array([CORE_LIFT[level] if stage>=self.LIFTED else 0.,math.pi/2 if stage>=self.FLIPPED else 0.,Q_GOAL if stage==self.ALIGNED else 0.])
+            if level>=2 and stage==self.INSERTED:
+                locked[0]=False
+                forces[0]=-4.-4.*velocity[0]
+            if level==3 and stage==self.LIFTED:
+                locked[1]=False
+                forces[1]=-.08*velocity[1]
+            if level==3 and stage>=self.FLIPPED and not (self.align_time[side] is not None and d.time-self.align_time[side]>=2.):
+                locked[2]=False
+                forces[2]=-.3*np.clip(q[2]/Q_GOAL,-1,1)-.03*velocity[2]
+        for i,e in enumerate(self.axis_hold[side]):
+            self.model.eq_data[e,0]=target[i]
+            d.eq_active[e]=locked[i]
+        d.qfrc_applied[self.axis_v[side]]=forces
 
     def release_cell(self,d,slot,demonstration=False):
         if not d.eq_active[self.locks[slot]]:
@@ -260,20 +518,23 @@ class Field:
             self.stop[1-j]=True
         if down & self.STOP:
             self.stop[j]=True
-        if down & self.CORE:
+        if down & self.CORE and self.mounted[j] is None:
             if keys & 32768:
                 self.level[j]=self.level[j]%3+1
                 self.target[j]=True
             else:
                 self.target[j]=not self.target[j]
             self.phase[j]=0
+            self.stage[j]=self.IDLE
+            self.depth[j]=0.
+            self.eligible[j].clear()
             self.command_slide(j,[0,0,0])
             self.command_core(j,CORE_LEVELS[self.level[j]] if self.target[j] else CORE_HOME)
         if down & self.RUNE and t>=180 and t-self.active>=20:
             self.active=t
             self.a=random.uniform(.780,1.045)
             self.omega=random.uniform(1.884,2.)
-        if down & self.RELEASE and keys & 32768 and self.target[j]:
+        if down & self.RELEASE and keys & 32768 and self.target[j] and self.mounted[j] is None:
             # Manual demonstration of the video sequence after 100 mm
             # insertion: lift, P flip, Q alignment, recovery, home.
             limit={1:0,2:1,3:3}[self.level[j]]
@@ -328,19 +589,8 @@ class Field:
             self.slide_motion[side]=slide_progress
             if slide_old!=slide_progress:
                 self.slide_pose[side]=self.slide_from[side]+smooth(slide_progress)*(self.slide_to[side]-self.slide_from[side])
-            if progress!=old or slide_progress!=slide_old:
-                body_rotation=core_rotation(side,self.pose[side][3:])
-                lift,p_flip,q_turn=self.slide_pose[side]
-                center=d.mocap_pos[self.mocap[52+side*3]]
-                pivot=center+body_rotation@(ORIGINS[70+side]-ORIGINS[52+side*3]+np.array([0,0,lift]))
-                # Q is fixed to the face disk. After P flips the pin upward,
-                # Q sweeps that tilted pin around the disk normal.
-                pivot_rotation=body_rotation@core_rotation(side,[0,0,q_turn])@core_rotation(side,[0,p_flip,0])
-                for k,rotation in ((70+side,body_rotation),(72+side,pivot_rotation)):
-                    d.mocap_pos[self.mocap[k]]=pivot
-                    q=np.empty(4)
-                    mj.mju_mat2Quat(q,rotation.ravel())
-                    d.mocap_quat[self.mocap[k]]=q
+            self.update_assembly(d,side,bool(down&self.CONFIRM and side==j),bool(keys&64))
+            self.drive_mechanism(d,side)
 
     def status(self):
         j=self.side

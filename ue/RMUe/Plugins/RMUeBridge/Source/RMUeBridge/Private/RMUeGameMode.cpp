@@ -326,9 +326,9 @@ void ARMUeOverlay::DrawHUD()
         const TCHAR* LeftKeys[]={TEXT("W A S D"),TEXT("Q / E"),TEXT("SHIFT"),TEXT("G"),TEXT("P"),TEXT("1-6 / [ ]"),TEXT("H")};
         const TCHAR* LeftInfo[]={TEXT("Move chassis"),TEXT("Rotate chassis"),TEXT("Boost movement"),TEXT("Open / close grip"),
             TEXT("Spawn training cell"),TEXT("Select / jog joint (keyboard)"),TEXT("Home arm (keyboard)")};
-        const TCHAR* RightKeys[]={TEXT("V / M"),TEXT("TAB"),TEXT("F / SHIFT+F"),TEXT("SHIFT+U"),TEXT("B / N / U"),TEXT("ENTER / T"),TEXT("F1")};
-        const TCHAR* RightInfo[]={TEXT("Camera / field view"),TEXT("Select team"),TEXT("Technology core / level"),TEXT("Next core step"),
-            TEXT("Armor / outpost / release"),TEXT("Start / reset"),TEXT("Toggle this page")};
+        const TCHAR* RightKeys[]={TEXT("V / M"),TEXT("TAB"),TEXT("F / SHIFT+F"),TEXT("C"),TEXT("B / N / U"),TEXT("ENTER / T"),TEXT("SHIFT+U")};
+        const TCHAR* RightInfo[]={TEXT("Camera / field view"),TEXT("Select team"),TEXT("Technology core / level"),TEXT("Confirm seated assembly"),
+            TEXT("Armor / outpost / release"),TEXT("Start / reset"),TEXT("Preview mechanism step")};
         for (int i=0;i<7;++i)
         {
             const float Row=Y-140*S+i*48*S;
@@ -370,23 +370,35 @@ void ARMUeOverlay::DrawHUD()
              Flags&4096?Mint:Red,.84f*S,true);
     }
     Panel(X-250*S,H-88*S,500*S,65*S,Ink,Team?Red:Blue);
-    Text(TEXT("G GRIP   P CELL   V CAMERA   M FIELD   F CORE   SHIFT FAST   F1 KEYS"),X,H-79*S,White,.76f*S,true);
+    Text(TEXT("G GRIP   P CELL   C CONFIRM   V CAMERA   M FIELD   F CORE   F1 KEYS"),X,H-79*S,White,.76f*S,true);
     FString Info = FString::Printf(TEXT("%s   /   %s   /   %s"),!bStarted?TEXT("ENTER  START"):Left?TEXT("T  RESET"):TEXT("FINISHED"),
           Flags&8?TEXT("OUTPOST STOPPED"):TEXT("N  STOP POST"),Flags&32?TEXT("RUNE ACTIVE"):Flags&512?TEXT("SPACE  BIG RUNE"):TEXT("SMALL RUNE"));
-    if (P->ViewIndex==8)
+    if (P->ViewIndex==8 && State->CorePhase>0 && State->AssemblyStage<2)
     {
         const int Level=(Flags>>14)&3;
         const int Phase=State->CorePhase;
         const int Limit=Level==3?3:Level==2?1:0;
         const TCHAR* Stage=Phase>Limit?TEXT("RECOVER"):Phase==3?TEXT("Q  +30 DEG"):
             Phase==2?TEXT("P  90 DEG"):Phase==1?TEXT("LIFT 150 MM"):TEXT("INSERT 100 MM");
-        Info=FString::Printf(TEXT("SHIFT+F  LEVEL   /   SHIFT+U  STEP   /   %s"),Stage);
+        Info=FString::Printf(TEXT("PREVIEW   /   SHIFT+U   /   %s"),Stage);
     }
     if (P->ViewIndex<4 && (State->TrainingCellState&1))
     {
         Info=State->TrainingCellState&2?TEXT("TRAINING CELL HELD   /   OPEN GRIP TO RELEASE"):TEXT("TRAINING CELL RELEASED   /   P  RESPAWN");
     }
-    Text(Info,X,H-54*S,Mint,.81f*S,true);
+    const int Assembly=State->AssemblyStage;
+    const int Level=(Flags>>14)&3;
+    if (Assembly==1 && State->CorePhase==0)
+        Info=FString::Printf(TEXT("ALIGN SOCKET   /   INSERT %d / 100 MM"),State->AssemblyDepth);
+    if (Assembly==2) Info=Level==1?TEXT("SEATED   /   G RELEASE   C CONFIRM"):TEXT("SEATED   /   LIFT CELL 150 MM");
+    if (Assembly==3) Info=Level==2?TEXT("LIFT COMPLETE   /   G RELEASE   C CONFIRM"):TEXT("LIFT COMPLETE   /   FLIP P UP 90 DEG");
+    if (Assembly==4) Info=TEXT("P COMPLETE   /   SWEEP Q TO +30 DEG");
+    if (Assembly==5) Info=TEXT("ALIGNED   /   HOLD 2S   G RELEASE   C CONFIRM");
+    if (Assembly==6) Info=TEXT("ASSEMBLY ACCEPTED   /   RECOVERING CELL");
+    if (Assembly==7) Info=FString::Printf(TEXT("ASSEMBLY SUCCESS   /   COMPLETED %d"),State->AssemblyCount);
+    if (Assembly==8) Info=TEXT("CELL REMOVED   /   RETRY INSERTION");
+    if (State->bAssemblyRejected) Info=TEXT("NOT READY   /   COMPLETE REQUIRED STEP AND RELEASE GRIP");
+    Text(Info,X,H-54*S,Assembly==8||State->bAssemblyRejected?Red:Mint,.81f*S,true);
     const float MW=224*S,MH=128*S, MX=W-MW-24*S, MY=H-MH-24*S;
     Panel(MX,MY,MW,MH,Ink,Blue);
     if (MapTexture) DrawTexture(MapTexture,MX,MY+2,MW,MH-2,0,0,1,1,FLinearColor(1,1,1,.92));

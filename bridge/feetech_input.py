@@ -100,6 +100,8 @@ class Controller:
             raise ValueError("Invalid controller calibration")
         self.stop = threading.Event()
         self.sample = None
+        self.wrist_sample = None
+        self.wrist_ticks = 0
         self.thread = threading.Thread(target=self._read, name="FeetechInput", daemon=True)
         self.thread.start()
 
@@ -134,6 +136,15 @@ class Controller:
         if sample is None or time.monotonic()-sample[0] > .3:
             return None
         delta = [tick_delta(x,z)*s for x,z,s in zip(sample[1],self.zero,self.directions)]
+        # J6 is continuous. Accumulate successive encoder increments instead
+        # of jumping from +180 to -180 at the sensor's wrap boundary.
+        previous=getattr(self,"wrist_sample",None)
+        if previous is None:
+            self.wrist_ticks=delta[5]
+        elif previous!=(sample[0],sample[1][5]):
+            self.wrist_ticks+=tick_delta(sample[1][5],previous[1])*self.directions[5]
+        self.wrist_sample=(sample[0],sample[1][5])
+        delta[5]=self.wrist_ticks
         joints = [a+b*math.tau/TICKS for a,b in zip(self.reference,delta[:6])]
         # The seventh sensor is an encoder representing gripper travel.
         grip = .035*min(1.,max(0.,delta[6]/self.grip_span))

@@ -3,6 +3,7 @@ from pathlib import Path
 import argparse
 import json
 import re
+import random
 import sys
 import xml.etree.ElementTree as ET
 
@@ -14,6 +15,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"bridge"))
 from practice import Round,STOW,build,TRAIN_OFFSET,TRAIN_GRIP,TRAIN_AXIS
 from field_layout import NORMAL,TRAIN_CELL
+from rmuc_field import CELL_CONTACTS
 import car_control as cc
 
 
@@ -80,6 +82,22 @@ def check(html=None):
     print("HTML FK maximum position error mm",max_position*1000,
           "axis error",max_axis,"angle error deg",np.degrees(max_angle))
     assert max_position<.0001 and max_axis<.0001 and max_angle<.0002
+    limits=np.array([[-2.4,2.4],[np.pi/3-2.1,np.pi/3+.05],
+                     [5*np.pi/6-2.65,5*np.pi/6+.05],[-3.14,3.14],[-.69813,.69813]])
+    if html:
+        source=html.read_text(encoding="utf-8")
+        firmware=json.loads(re.search(r'const FIRMWARE_LIMITS\s*=\s*(\[.*?\]);',source,re.S).group(1))
+        sign=json.loads(re.search(r'const CAD_SIGN\s*=\s*(\[[^\]]+\])',source).group(1))
+        fold=[0,np.pi/3,5*np.pi/6,0,0,-np.pi/2]
+        limits=np.sort(np.asarray(fold)[:,None]+np.asarray(sign)[:,None]*firmware,axis=1)[:5]
+    for i,act in enumerate(state.player.arm_acts):
+        joint=model.actuator_trnid[act,0]
+        assert bool(model.jnt_limited[joint])==(i<5)
+        assert bool(model.actuator_ctrllimited[act])==(i<5)
+        if i<5:
+            assert np.allclose(model.jnt_range[joint],limits[i])
+            assert np.allclose(model.actuator_ctrlrange[act],limits[i])
+    print("PASS HTML firmware limits J1–J5, continuous J6")
 
     state=Round(model,data)
     def step(key,n,angles=STOW,grip=None):
@@ -99,13 +117,13 @@ def check(html=None):
     assert all(abs(data.qpos[j.qposadr[0]]-TRAIN_GRIP)<.004 for j in cell.finger_joints)
     axis=data.xmat[cell.body].reshape(3,3)@NORMAL[TRAIN_CELL]
     wrist_rotation=data.xmat[cell.wrist].reshape(3,3)
-    assert axis@(wrist_rotation@TRAIN_AXIS)>.999
+    assert abs(axis@(wrist_rotation@TRAIN_AXIS))>.999
     assert abs(axis@(wrist_rotation@np.array([0.,1.,0.])))<.02
     offsets=np.array([data.geom("robot/pad_"+s).xpos-data.xpos[cell.body] for s in ("up","down")])
     axial=offsets@axis
     radial=np.linalg.norm(offsets-axial[:,None]*axis,axis=1)
     # The two pads must contact the middle waist, away from either flange.
-    assert np.max(np.abs(axial-.002))<.012
+    assert np.max(np.abs(axial))<.014
     assert np.all((radial-.007>.029)&(radial-.007<.036))
     print("waist grip axial offsets mm",np.round(axial*1000,2),
           "pad inner radii mm",np.round((radial-.007)*1000,2))
@@ -113,7 +131,7 @@ def check(html=None):
     step(64,50,angles)
     assert not cell.held and not data.eq_active[cell.weld]
     assert data.xpos[cell.body,2]<height-.08
-    assert all(model.geom_conaffinity[cell.geoms]==31)
+    assert all(model.geom_conaffinity[cell.geoms]==CELL_CONTACTS)
     step(0,2,angles)
     step(cc.KEY_SPAWN,1,angles)
     assert cell.held and state.field.count==[6,6]
@@ -126,8 +144,21 @@ def check(html=None):
     assert cell.release_armed
     step(0,10,angles,grip=.035)
     assert not cell.held
+    random.seed(7)
+    orientations=set()
+    for _ in range(12):
+        cell.spawn(data,0.)
+        axis=data.xmat[cell.body].reshape(3,3)@NORMAL[TRAIN_CELL]
+        orientations.add(round(axis@(data.xmat[cell.wrist].reshape(3,3)@TRAIN_AXIS)))
+    assert orientations=={-1,1}
     state=Round(model,data)
     assert not state.training_cell.visible and data.eq_active[state.training_cell.park]
+    for i in range(950):
+        angles=STOW.copy()
+        angles[5]+=min(4*np.pi,i*.016)
+        step(0,1,angles)
+    assert abs(data.qpos[state.player.joint_q[-1]]-angles[5])<.08
+    print("J6 physical travel deg",np.degrees(data.qpos[state.player.joint_q[-1]]-STOW[-1]))
     print("PASS HTML alignment and independent spawn, wrist following, release, respawn, reset")
 
 

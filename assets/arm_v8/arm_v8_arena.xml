@@ -221,7 +221,7 @@
       <!-- J1 回转轴心：底座校正后的接合环圆心，轴 (0,-1,0) -->
       <body name="Link_1" pos="0.052 3e-05 0.0384" quat="0.357890241742 0.609847240352 -0.357892839025 0.609847221914">
         <inertial pos="-0.0281346167891 0.0445076802158 -0.0572779656725" mass="0.621846860815" fullinertia="0.00105306950843 0.000658594642032 0.000765293301922 -2.35078900785e-11 9.54318648515e-09 9.88479863299e-05"/>
-        <joint name="Joint_1" type="hinge" pos="-0.0384 0.045413 -0.025332" axis="0.000003181 0.487654581 0.873036660" range="-3.05 3.05" limited="true"/>
+        <joint name="Joint_1" type="hinge" pos="-0.0384 0.045413 -0.025332" axis="0.000003181 0.487654581 0.873036660" limited="true" range="-2.4000000000 2.4000000000"/>
         <geom class="visual" mesh="Link_1" material="mat_0"/>
         <!-- 碰撞箱：Link_1 体素化(h=0.006)合并为 70 个 box（视觉仍用完整网格）-->
         <geom class="collision" type="box" pos="-0.0185000038147 0.0430381953567 -0.0378600333929" size="0.0297 0.0477 0.0147"/>
@@ -298,7 +298,7 @@
           <!-- 实测回转轴心（父系）axis=-0.998017540239 -0.0304499249517 -0.0550798642476 ；源 URDF origin=-0.0417 0.089136 0.016695 -->
           <body name="Link_2" pos="-0.00868 0.031866 0.053185" quat="0.681691922411 -0.187868426309 -0.187867736231 -0.68169442641">
             <inertial pos="0.00878519352535 0.0150521204661 0.0897437175087" mass="0.483387420447" fullinertia="0.00169706074975 0.00181122126934 0.000231172362002 2.97868809428e-12 4.38913170854e-07 1.40992276678e-06"/>
-            <joint name="Joint_2" type="hinge" pos="0.000122 0.008680 -0.062001" axis="-0.00206 -0.99802 -0.06291" range="-1.2217304764 1.57079632679" limited="true"/>
+            <joint name="Joint_2" type="hinge" pos="0.000122 0.008680 -0.062001" axis="-0.00206 -0.99802 -0.06291" limited="true" range="-1.0528024488 1.0971975512"/>
             <geom class="visual" mesh="Link_2" material="mat_2"/>
             <!-- 碰撞箱：Link_2 体素化(h=0.006)合并为 32 个 box（视觉仍用完整网格）-->
             <geom class="collision" type="box" pos="6.70552252613e-10 -0.0220000008643 0.0152187305689" size="0.0297 0.0057 0.1047"/>
@@ -337,7 +337,7 @@
               <!-- 实测回转轴心（父系）axis=-0.0139999321005 0.99989515052 -0.00369998205513 ；源 URDF origin=0 -0.01962 0.235 -->
               <body name="Link_3" pos="-0.00444607984593 0.0125345013793 0.00313217487747" quat="-3.67320510335e-06 0 -0 -0.999999999993">
                 <inertial pos="-0.00646178295476 0.0497172244567 0.0530476376851" mass="0.91023233563" fullinertia="0.00106333296992 0.00106532331394 0.000645986557433 3.27387878314e-07 9.04720169157e-05 1.59224166333e-06"/>
-                <joint name="Joint_3" type="hinge" pos="-0.004446 0.012534 -0.003132" axis="0.01401 -0.9999 -0.0037" range="0 2.62" limited="true"/>
+                <joint name="Joint_3" type="hinge" pos="-0.004446 0.012534 -0.003132" axis="0.01401 -0.9999 -0.0037" limited="true" range="-0.0320061220 2.6679938780"/>
                 <geom class="visual" mesh="Link_3" material="mat_0"/>
                 <!-- 碰撞箱：Link_3 体素化(h=0.006)合并为 70 个 box（视觉仍用完整网格）-->
                 <geom class="collision" type="box" pos="-0.0151595612764 0.0775133199245 0.0998650566936" size="0.0327 0.0267 0.0507"/>
@@ -414,7 +414,7 @@
                   <!-- 实测回转轴心（父系）axis=-0.0868495898538 0.0138399346411 0.996125295809 ；源 URDF origin=-0.0245 0.08833 0.19597 -->
                   <body name="Link_4" pos="-0.00131 0.02966 0.04041" quat="-3.67320510335e-06 -0 0 0.999999999993">
                     <inertial pos="-0.000375640486832 0.0310453369017 -0.002608167801" mass="0.296761032435" fullinertia="0.000213605323018 0.000254308719406 0.000135703000277 -2.32697973513e-12 -1.85826878592e-08 4.41659088683e-09"/>
-                    <joint name="Joint_4" type="hinge" pos="-0.001310 0.029660 -0.040410" axis="0.08685 -0.01384 0.99613" range="-3.14159265359 3.14159265359" limited="true"/>
+                    <joint name="Joint_4" type="hinge" pos="-0.001310 0.029660 -0.040410" axis="0.08685 -0.01384 0.99613" limited="true" range="-3.1400000000 3.1400000000"/>
                     <geom class="visual" mesh="Link_4" material="mat_0"/>
                     <!-- 碰撞箱：Link_4 体素化(h=0.006)合并为 30 个 box（视觉仍用完整网格）-->
                     <geom class="collision" type="box" pos="0.0014000005424 0.0359499995932 -0.0349999997616" size="0.0387 0.0387 0.0087"/>
@@ -451,7 +451,7 @@
                       <!-- 实测回转轴心（父系）axis=0.00116000475064 0.999944095129 0.0105100430424 ；源 URDF origin=0 -0.00015 0.075 -->
                       <body name="Link_5" pos="-0.00167 -0.03332 0.0029" quat="0.177882585895 -0.684365362239 0.684367876058 -0.177883239296">
                         <inertial pos="-0.0336911646522 0.00435282907673 0.0066871984001" mass="0.076671529046" fullinertia="2.10630354381e-05 2.45298501322e-05 2.85789769909e-05 -1.84415700637e-09 -3.96284841362e-09 4.83291975929e-06"/>
-                        <joint name="Joint_5" type="hinge" pos="-0.03332 -0.000046 0.003346" axis="-0.99994 -0.00613 -0.00862" range="-2.09 2.09" limited="true"/>
+                        <joint name="Joint_5" type="hinge" pos="-0.03332 -0.000046 0.003346" axis="-0.99994 -0.00613 -0.00862" limited="true" range="-0.6981300000 0.6981300000"/>
                         <geom class="visual" mesh="Link_5" material="mat_1"/>
                         <!-- 碰撞箱：Link_5 体素化(h=0.006)合并为 70 个 box（视觉仍用完整网格）-->
                         <geom class="collision" type="box" pos="-0.0671500014663 0.000144060879946 -0.00048379856348" size="0.0057 0.0267 0.0207"/>
@@ -528,7 +528,7 @@
                           <!-- 实测回转轴心（父系）axis=0.0138400494471 -0.560922004038 -0.82775295736 ；源 URDF origin=-0.03365 -0.005558 -0.008313 -->
                           <body name="Link_6" pos="-0.00063 -0.002908 0.004477" quat="0.333234681555 -0.623661061978 -0.333239263225 0.623661061978">
                             <inertial pos="-0.00261992708553 0.0639118828642 4.22127610644e-13" mass="0.0995041981877" fullinertia="3.39774763982e-05 0.000232806713225 0.000218767679079 2.13505708135e-15 -7.77724956115e-15 7.01137505212e-17"/>
-                            <joint name="Joint_6" type="hinge" pos="0.004906 0.002105 -0.000630" axis="-0.00622 0.99989 -0.01383" range="-3.14 3.14" limited="true"/>
+                            <joint name="Joint_6" type="hinge" pos="0.004906 0.002105 -0.000630" axis="-0.00622 0.99989 -0.01383" limited="false"/>
                             <geom class="visual" mesh="Link_6" material="mat_3"/>
                             <!-- 碰撞箱：Link_6 体素化(h=0.006)合并为 33 个 box（视觉仍用完整网格）-->
                             <geom class="collision" type="box" pos="-0.00100000208616 0.036 0.00150000086427" size="0.0357 0.0237 0.0177"/>
@@ -822,12 +822,12 @@
   <!-- 执行器：forcerange = 源 URDF effort，ctrlrange = 关节限位，增益为占位值 -->
   <actuator>
     <position name="Joint_store_left_act" joint="Joint_store_left" kp="120" kv="2" ctrllimited="true" ctrlrange="-3.14159 3.14159" forcelimited="true" forcerange="-15 15"/>
-    <position name="Joint_1_act" joint="Joint_1" kp="120" kv="2" ctrllimited="true" ctrlrange="-3.05 3.05" forcelimited="true" forcerange="-30 30"/>
-    <position name="Joint_2_act" joint="Joint_2" kp="120" kv="2" ctrllimited="true" ctrlrange="-1.22173 1.5708" forcelimited="true" forcerange="-30 30"/>
-    <position name="Joint_3_act" joint="Joint_3" kp="120" kv="2" ctrllimited="true" ctrlrange="0 2.62" forcelimited="true" forcerange="-30 30"/>
-    <position name="Joint_4_act" joint="Joint_4" kp="120" kv="2" ctrllimited="true" ctrlrange="-3.14159 3.14159" forcelimited="true" forcerange="-30 30"/>
-    <position name="Joint_5_act" joint="Joint_5" kp="120" kv="2" ctrllimited="true" ctrlrange="-2.09 2.09" forcelimited="true" forcerange="-30 30"/>
-    <position name="Joint_6_act" joint="Joint_6" kp="120" kv="2" ctrllimited="true" ctrlrange="-3.14 3.14" forcelimited="true" forcerange="-30 30"/>
+    <position name="Joint_1_act" joint="Joint_1" kp="120" kv="2" ctrllimited="true" forcelimited="true" forcerange="-30 30" ctrlrange="-2.4000000000 2.4000000000"/>
+    <position name="Joint_2_act" joint="Joint_2" kp="120" kv="2" ctrllimited="true" forcelimited="true" forcerange="-30 30" ctrlrange="-1.0528024488 1.0971975512"/>
+    <position name="Joint_3_act" joint="Joint_3" kp="120" kv="2" ctrllimited="true" forcelimited="true" forcerange="-30 30" ctrlrange="-0.0320061220 2.6679938780"/>
+    <position name="Joint_4_act" joint="Joint_4" kp="120" kv="2" ctrllimited="true" forcelimited="true" forcerange="-30 30" ctrlrange="-3.1400000000 3.1400000000"/>
+    <position name="Joint_5_act" joint="Joint_5" kp="120" kv="2" ctrllimited="true" forcelimited="true" forcerange="-30 30" ctrlrange="-0.6981300000 0.6981300000"/>
+    <position name="Joint_6_act" joint="Joint_6" kp="120" kv="2" ctrllimited="false" forcelimited="true" forcerange="-30 30"/>
     <position name="Joint_gripper_up_act" joint="Joint_gripper_up" kp="900" kv="2" ctrllimited="true" ctrlrange="0 0.04" forcelimited="true" forcerange="-60 60"/>
     <position name="Joint_gripper_down_act" joint="Joint_gripper_down" kp="900" kv="2" ctrllimited="true" ctrlrange="0 0.04" forcelimited="true" forcerange="-60 60"/>
     <position name="Joint_store_right_act" joint="Joint_store_right" kp="120" kv="2" ctrllimited="true" ctrlrange="-3.14159 3.14159" forcelimited="true" forcerange="-30 30"/>

@@ -9,7 +9,7 @@ if not exist "ue\RMUe\Content\RMTraining\field25.bin" (
   "%PY%" -B -X utf8 tools\bake_field.py
   if errorlevel 1 goto fail
 )
-for %%T in (controller_checks arm_alignment resource_checks practice_checks practice_loopback core_clearance) do (
+for %%T in (controller_checks arm_alignment resource_checks assembly_checks practice_checks practice_loopback core_clearance) do (
   "%PY%" -B -X utf8 "verify\%%T.py"
   if errorlevel 1 goto fail
 )

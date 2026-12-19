@@ -65,7 +65,7 @@ def check():
         angle = np.degrees(player._yaw(d.qpos[3:7])-yaw)
         print(f"keys={key:2d} delta={delta.round(4)} yaw={angle:.2f} deg wall={dt:.3f}s")
         assert d.qpos[bot.q] > 7.6
-        assert m.nmocap == 19 and m.neq==14
+        assert m.nmocap==15 and m.neq==58
         if key == 0:
             assert np.linalg.norm(delta) < .002
         if key in (cc.KEY_A,cc.KEY_D):

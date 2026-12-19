@@ -47,6 +47,13 @@ def packet_checks():
     for axis in (0,1,3,5):
         assert abs(joints[axis]-STOW[axis]+np.pi/8)<1e-6
     assert abs(grip-.0175)<.0001
+    initial=joints[5]
+    for i in range(20):
+        raw=raw.copy()
+        raw[5]=(raw[5]+512)%4096
+        virtual.sample=(time.monotonic()+i*1e-6,raw)
+        joints,_=virtual.targets()
+        assert abs(joints[5]-(initial-(i+1)*np.pi/4))<1e-6
     virtual.sample=(time.monotonic()-1,raw)
     assert virtual.targets() is None
     print("PASS J1/J2/J4/J6 reverse directions, calibrated half-open mapping and stale-sample detection")
@@ -74,8 +81,8 @@ def live_check():
         angles=data.qpos[player.joint_q]
         measured=data.joint("robot/Joint_gripper_up").qpos[0]
         print("measured degrees",np.round(np.degrees(angles),2),"grip metres",measured)
-        target=np.clip(joints,model.actuator_ctrlrange[player.arm_acts,0],
-                       model.actuator_ctrlrange[player.arm_acts,1])
+        target=np.array([np.clip(x,lo,hi) if limited else x for x,(lo,hi),limited in
+                         zip(joints,model.actuator_ctrlrange[player.arm_acts],model.actuator_ctrllimited[player.arm_acts])])
         assert np.max(np.abs(angles-target))<.12
         assert abs(measured-.035)<.006
         for _ in range(125):

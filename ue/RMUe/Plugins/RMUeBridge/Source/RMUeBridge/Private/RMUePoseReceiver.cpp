@@ -281,6 +281,17 @@ void URMUePoseReceiver::ApplyLatestNow()
             if (const auto* Ore = Snapshot.Find(44))
             {
                 Station = Ore->Flags;
+                const int32 Team=(Station&2)?1:0;
+                if (const auto* Mount = Snapshot.Find(70+Team))
+                {
+                    AssemblyStage=(Mount->Flags>>1)&15;
+                    AssemblyCount=Mount->Flags>>5;
+                }
+                if (const auto* Pin = Snapshot.Find(72+Team))
+                {
+                    AssemblyDepth=(Pin->Flags>>1)&16383;
+                    bAssemblyRejected=(Pin->Flags&32768)!=0;
+                }
                 if (const auto* Training = Snapshot.Find(74)) TrainingCellState=Training->Flags;
                 if (auto* Grip = Snapshot.Find(15))
                 {
@@ -305,7 +316,7 @@ void URMUePoseReceiver::ApplyLatestNow()
         // Keep the designer's scale: a two-argument FTransform has scale (1,1,1)
         // and would silently resize every driven actor.
         const FTransform Target(Pose->Rotation, Pose->Position, Actor->GetActorScale3D());
-        if (Pair.Key==74) Actor->SetActorHiddenInGame((Pose->Flags&1)==0);
+        if (Pair.Key==74 || (Pair.Key>=58 && Pair.Key<70)) Actor->SetActorHiddenInGame((Pose->Flags&1)==0);
         Actor->SetActorTransform(Target, false, nullptr, ETeleportType::TeleportPhysics);
     }
 
