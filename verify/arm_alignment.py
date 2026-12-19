@@ -83,13 +83,14 @@ def check(html=None):
           "axis error",max_axis,"angle error deg",np.degrees(max_angle))
     assert max_position<.0001 and max_axis<.0001 and max_angle<.0002
     limits=np.array([[-2.4,2.4],[np.pi/3-2.1,np.pi/3+.05],
-                     [5*np.pi/6-2.65,5*np.pi/6+.05],[-3.14,3.14],[-.69813,.69813]])
+                     [5*np.pi/6-2.65,5*np.pi/6+.05],[-3.14,3.14],[-np.pi/2,np.pi/2]])
     if html:
         source=html.read_text(encoding="utf-8")
         firmware=json.loads(re.search(r'const FIRMWARE_LIMITS\s*=\s*(\[.*?\]);',source,re.S).group(1))
         sign=json.loads(re.search(r'const CAD_SIGN\s*=\s*(\[[^\]]+\])',source).group(1))
         fold=[0,np.pi/3,5*np.pi/6,0,0,-np.pi/2]
         limits=np.sort(np.asarray(fold)[:,None]+np.asarray(sign)[:,None]*firmware,axis=1)[:5]
+        limits[4]=[-np.pi/2,np.pi/2]
     for i,act in enumerate(state.player.arm_acts):
         joint=model.actuator_trnid[act,0]
         assert bool(model.jnt_limited[joint])==(i<5)
@@ -97,7 +98,7 @@ def check(html=None):
         if i<5:
             assert np.allclose(model.jnt_range[joint],limits[i])
             assert np.allclose(model.actuator_ctrlrange[act],limits[i])
-    print("PASS HTML firmware limits J1–J5, continuous J6")
+    print("PASS HTML joint limits with J5 ±90 degrees, continuous J6")
 
     state=Round(model,data)
     def step(key,n,angles=STOW,grip=None):
@@ -127,6 +128,18 @@ def check(html=None):
     assert np.all((radial-.007>.029)&(radial-.007<.036))
     print("waist grip axial offsets mm",np.round(axial*1000,2),
           "pad inner radii mm",np.round((radial-.007)*1000,2))
+    # Sweep the held cell through both ends of the newly expanded wrist range.
+    for flip in (False,True):
+        cell.spawn(data,0.,flip)
+        for target in (np.pi/2,-np.pi/2,0.):
+            angles[4]=target
+            step(0,370,angles)
+            local=data.xmat[cell.wrist].reshape(3,3).T@(data.xpos[cell.body]-data.xpos[cell.wrist])
+            err=np.linalg.norm(local-TRAIN_OFFSET)
+            velocity=np.linalg.norm(data.qvel[cell.v:cell.v+6])
+            assert abs(data.qpos[state.player.joint_q[4]]-target)<.08
+            assert err<.006 and velocity<.35,(target,err,velocity)
+            print("J5 hold",round(np.degrees(target)),"deg error mm",round(err*1000,2),"velocity",round(velocity,3))
     height=data.xpos[cell.body,2]
     step(64,50,angles)
     assert not cell.held and not data.eq_active[cell.weld]

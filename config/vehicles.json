@@ -4,7 +4,7 @@
   "vehicles": [
     {
       "id": "engineer_v27",
-      "name": "重装工程车 V27",
+      "name": "工程 V27",
       "description": "麦克纳姆全向底盘 / 六轴机械臂 / 平行夹爪 / 双目相机",
       "mjcf": "assets/arm_v8/arm_v8_arena.xml",
       "layout": "arm_v8",
@@ -12,7 +12,7 @@
     },
     {
       "id": "heavy_42mm",
-      "name": "重装发射车（42 mm）",
+      "name": "重装（42 mm）",
       "description": "四轮全向底盘 / 偏航俯仰云台 / 42 mm 弹丸仿真",
       "mjcf": "assets/heavy/heavy.xml",
       "layout": "heavy_42mm",

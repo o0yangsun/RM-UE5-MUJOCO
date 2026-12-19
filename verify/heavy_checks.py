@@ -12,6 +12,34 @@ import car_control as cc
 from heavy_weapon import FIRE,BALL_SPEED,BALL_WIRE_START
 
 
+def referee_check(r,d):
+    """Exercise invalid faces, cooldown, shielding, control and time-up result."""
+    referee=r.referee
+    target=r.player.model.geom("bot/armor0").id
+    normal=d.geom_xmat[target].reshape(3,3)[:,0]
+    face=d.geom_xpos[target]+normal*.009
+    referee.fired(0,d.time)
+    assert not referee.strike(d,0,target,-normal*7.,face)
+    assert not referee.strike(d,0,target,normal*16.,face)
+    assert not referee.strike(d,0,target,-normal*16.,face-normal*.018)
+    assert referee.strike(d,0,target,-normal*16.,face)
+    assert not referee.strike(d,0,target,-normal*16.,face)
+    assert referee.hp[1]==200
+    base=r.player.model.geom("field/basearmor0_0").id
+    normal=d.geom_xmat[base].reshape(3,3)[:,0]
+    face=d.geom_xpos[base]+normal*.006
+    assert not referee.strike(d,0,base,-normal*16.,face)
+    r.field.base[0]=1.
+    referee.post_owner[1]=0
+    assert referee.strike(d,0,base,-normal*16.,face)
+    assert referee.base_hp[1]==9800
+    r.field.started=d.time-420
+    r.field.left=0
+    referee.update(d)
+    assert referee.result==0 and referee.damage[0]==400
+    print("PASS referee face, speed and cooldown gates, base shield and time-up scoring")
+
+
 def main():
     m=p.build(True,(3.8,-4.3,-.09),"heavy_42mm","engineer_v27")
     d=mj.MjData(m)
@@ -25,8 +53,7 @@ def main():
     def run(key,steps,angles=zeros):
         for _ in range(steps):
             r.control(d,key,angles)
-            mj.mj_step(m,d,nstep=nsub)
-            mj.mj_kinematics(m,d)
+            r.advance(d,nsub)
             r.update(d,key)
 
     run(0,125)
@@ -49,15 +76,15 @@ def main():
     mj.mj_forward(m,d)
     run(0,200)
     muzzle=d.site_xpos[r.projectiles.site].copy()
-    base_geom=int(m.body_geomadr[r.bot.base])
-    target=d.geom_xpos[base_geom].copy()
-    delta=target-muzzle
-    horizontal=np.linalg.norm(delta[:2])
-    yaw=-math.atan2(delta[1],delta[0])
-    # Ballistic elevation compensates for gravitational drop at this range.
-    pitch=math.atan2(delta[2]+.5*9.81*(horizontal/BALL_SPEED)**2,horizontal)+.035
-    aim=[yaw,pitch,0.,0.,0.,0.]
-    run(0,180,aim)
+    target=r.referee.aim_target(d,1,muzzle).copy()
+    for _ in range(3):
+        muzzle=d.site_xpos[r.projectiles.site].copy()
+        delta=target-muzzle
+        horizontal=np.linalg.norm(delta[:2])
+        yaw=-math.atan2(delta[1],delta[0])
+        pitch=math.atan2(delta[2]+.5*9.81*(horizontal/BALL_SPEED)**2,horizontal)+.035
+        aim=[yaw,pitch,0.,0.,0.,0.]
+        run(0,120,aim)
     muzzle=d.site_xpos[r.projectiles.site].copy()
     direction=d.site_xmat[r.projectiles.site].reshape(3,3)[:,2].copy()
     run(FIRE,1,aim)
@@ -69,13 +96,15 @@ def main():
     run(0,120,aim)
     print("shot speed",round(float(np.linalg.norm(speed)),2),"hits",pool.hits)
     assert pool.hits==1
+    assert r.referee.hp==[600,200] and r.referee.damage==[200,0]
     assert not r.flags[BALL_WIRE_START]&1
     run(FIRE,125,aim)
-    assert 3<=pool.shots<=5
+    assert 2<=pool.shots<=5 and r.referee.kills[0]==1 and r.referee.hp[1]==0
     r=p.Round(m,d)
     r.update(d,0)
     assert r.projectiles.shots==0 and not r.flags[BALL_WIRE_START]&1
     print("PASS physical 42 mm flight, opponent contact, rate limit and reset")
+    referee_check(r,d)
 
 
 def opponent_check():
@@ -83,11 +112,10 @@ def opponent_check():
     d=mj.MjData(m)
     r=p.Round(m,d)
     assert not r.player.heavy and r.bot.heavy and r.training_cell is not None
-    assert len(p.visual_ids(m))==54
+    assert len(p.visual_ids(m))==66
     for _ in range(125):
         r.control(d,0,p.STOW)
-        mj.mj_step(m,d,nstep=2)
-        mj.mj_kinematics(m,d)
+        r.advance(d,round(.008/m.opt.timestep))
     assert r.bot.loads.sum()>50
     print("PASS engineering player with heavy robot as opponent")
 

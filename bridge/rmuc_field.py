@@ -70,8 +70,9 @@ def fixture_xml():
     stationary=[]
     for k,p in ORIGINS.items():
         geom=[]
-        def box(center,size,yaw=0):
-            geom.append(f'<geom type="box" pos="{vec(center)}" size="{vec(size)}" euler="0 0 {yaw}" contype="8" conaffinity="22"/>')
+        def box(center,size,yaw=0,name=""):
+            attribute=f' name="{name}"' if name else ""
+            geom.append(f'<geom{attribute} type="box" pos="{vec(center)}" size="{vec(size)}" euler="0 0 {yaw}" contype="8" conaffinity="22"/>')
         if k==TRAIN_CELL:
             parts.append(f'<body name="part{k}" pos="{vec(p)}"><freejoint name="free{k}"/><inertial pos="0 0 0" mass=".4" diaginertia=".0009 .0009 .0009"/>{cell_shell(k,NORMAL[k])}</body>')
             locks.append(f'<weld name="train_park" body1="part{k}" anchor="{vec(p)}" solref=".009 1"/>')
@@ -87,7 +88,7 @@ def fixture_xml():
         elif k<=45:
             for i in range(3):
                 a=i*math.tau/3+(math.pi if k==44 else 0)
-                box([.264*math.cos(a),.264*math.sin(a),[.10,0,-.10][i]],[.024,.07,.064],a)
+                box([.264*math.cos(a),.264*math.sin(a),[.10,0,-.10][i]],[.024,.07,.064],a,f"postarmor{k-44}_{i}")
         elif k<=51:
             n=NORMAL[k]
             box([0,0,0],[.078,.202,.292],math.atan2(n[1],n[0]))
@@ -122,6 +123,13 @@ def fixture_xml():
         if k!=TRAIN_CELL:
             locks.append(f'<weld name="spent{k}" body1="part{k}" active="false" solref=".009 1"/>')
     for side in range(2):
+        sign=1-2*side
+        for i in range(3):
+            angle=(-2*math.pi*i/3)+(math.pi if side==0 else 0.)
+            n=np.array([math.cos(angle),math.sin(angle),0.])
+            for j,z in enumerate((.66,.82)):
+                pos=np.array([11.624*sign,0,z])+.19*n
+                stationary.append(f'<geom name="basearmor{side}_{2*i+j}" type="box" pos="{vec(pos)}" size=".0055 .073 .0725" euler="0 0 {angle}" contype="256" conaffinity="128" solref=".006 .8"/>')
         for name in ("slide","rotatep","rotateq"):
             locks.append(f'<joint name="hold_{name}{side}" joint1="{name}{side}" polycoef="0 0 0 0 0" solref=".008 1"/>')
     return '<mujoco><compiler angle="radian"/><worldbody>'+''.join(stationary+parts)+'</worldbody><equality>'+''.join(locks)+'</equality></mujoco>'
@@ -506,7 +514,7 @@ class Field:
         now=d.time
         dt=max(0.,now-self.time)
         self.time=now
-        if self.started is None and keys & (63|self.CORE|self.RUNE|self.BASE|self.STOP|self.START|self.RELEASE):
+        if self.started is None and keys & (63|self.CORE|self.RUNE|self.BASE|self.STOP|self.START|self.RELEASE|(1<<18)):
             self.started=now
         t=0 if self.started is None else min(420.,now-self.started)
         self.left=math.ceil(420.-t)

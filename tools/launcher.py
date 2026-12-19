@@ -24,7 +24,7 @@ CONTROLS=[
     ("Shift + WASD","加速"),
     ("1–6   [ / ]","键盘模式选择和调节机械臂关节"),
     ("G","夹爪开合，两种控制模式均使用键盘"),
-    ("H / RMB","工程臂回收 / 发射车按住右键瞄准"),
+    ("H / 鼠标 / RMB","工程回收 / 重装鼠标瞄准、右键精瞄"),
     ("P / LMB","工训供矿 / 发射车左键发射 42 mm"),
     ("V / M","切换车辆相机 / 场地观察视角"),
     ("Tab","切换所选红蓝方"),
@@ -138,7 +138,7 @@ class Launcher:
         first="炮管瞄准视角" if heavy else "双目左相机"
         self.camera_box.configure(values=[first,"第三人称跟随"])
         if self.camera.get()!="第三人称跟随": self.camera.set(first)
-        self.vehicle_controls.configure(text="按住鼠标右键移动云台，左键发射 42 mm。\n1/2 和 [ ] 可微调偏航、俯仰。" if heavy else
+        self.vehicle_controls.configure(text="移动鼠标控制云台，按住右键精瞄，左键发射 42 mm。\n1/2 和 [ ] 可微调偏航、俯仰。" if heavy else
             "机械臂 J1–J6 可通过飞特控制器跟随；\n夹爪使用 G 键开合，J7 不参与驱动。")
         path=ROOT/"docs/public"/("heavy.png" if heavy else "vehicle.png")
         self.preview.configure(image="")

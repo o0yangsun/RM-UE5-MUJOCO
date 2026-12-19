@@ -50,11 +50,20 @@ class Platform:
 def meshes():
     result={}
     with (ROOT/"ue/RMUe/Content/RMTraining/field25.bin").open("rb") as fp:
-        _,ns,nb=struct.unpack("<III",fp.read(12))
+        version,ns,nb=struct.unpack("<III",fp.read(12))
         fp.seek(ns*4,1)
         for _ in range(nb):
             k,_,n=struct.unpack("<III",fp.read(12))
-            v=np.fromfile(fp,"<f4",3*n).reshape(-1,3)*[.01,-.01,.01]
+            if version==2502:
+                ni,=struct.unpack("<I",fp.read(4))
+                points=np.fromfile(fp,"<f4",6*n).reshape(-1,6)[:,:3]
+                indices=np.fromfile(fp,"<u4",ni)
+                v=points[indices]*[.01,-.01,.01]
+            else:
+                v=np.fromfile(fp,"<f4",3*n).reshape(-1,3)*[.01,-.01,.01]
+            if k>=200:
+                side,segment=divmod(k-200,38)
+                k=72+side if segment==37 else 52+3*side
             if k in (52,55,70,71,72,73):
                 result.setdefault(k,[]).append(v)
                 # Long CAD faces may cross a ledge even when every vertex is

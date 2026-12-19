@@ -14,7 +14,7 @@ Packet layout (little endian, all fields packed without padding)::
       sim_us      simulation time in microseconds
 
     body    32 B   <H H 3f 4f
-      body_id     MuJoCo body index (0 = world, never sent)
+      body_id     stable body tag (0 = world, never sent); 100–108 are referee telemetry
       flags       bit0 visible, bits1-15 reserved
       pos_cm      Unreal world position, centimetres
       quat_xyzw   Unreal FQuat components, left-handed

@@ -451,7 +451,7 @@
                       <!-- 实测回转轴心（父系）axis=0.00116000475064 0.999944095129 0.0105100430424 ；源 URDF origin=0 -0.00015 0.075 -->
                       <body name="Link_5" pos="-0.00167 -0.03332 0.0029" quat="0.177882585895 -0.684365362239 0.684367876058 -0.177883239296">
                         <inertial pos="-0.0336911646522 0.00435282907673 0.0066871984001" mass="0.076671529046" fullinertia="2.10630354381e-05 2.45298501322e-05 2.85789769909e-05 -1.84415700637e-09 -3.96284841362e-09 4.83291975929e-06"/>
-                        <joint name="Joint_5" type="hinge" pos="-0.03332 -0.000046 0.003346" axis="-0.99994 -0.00613 -0.00862" limited="true" range="-0.6981300000 0.6981300000"/>
+                        <joint name="Joint_5" type="hinge" pos="-0.03332 -0.000046 0.003346" axis="-0.99994 -0.00613 -0.00862" limited="true" range="-1.5707963268 1.5707963268"/>
                         <geom class="visual" mesh="Link_5" material="mat_1"/>
                         <!-- 碰撞箱：Link_5 体素化(h=0.006)合并为 70 个 box（视觉仍用完整网格）-->
                         <geom class="collision" type="box" pos="-0.0671500014663 0.000144060879946 -0.00048379856348" size="0.0057 0.0267 0.0207"/>
@@ -826,7 +826,7 @@
     <position name="Joint_2_act" joint="Joint_2" kp="120" kv="2" ctrllimited="true" forcelimited="true" forcerange="-30 30" ctrlrange="-1.0528024488 1.0971975512"/>
     <position name="Joint_3_act" joint="Joint_3" kp="120" kv="2" ctrllimited="true" forcelimited="true" forcerange="-30 30" ctrlrange="-0.0320061220 2.6679938780"/>
     <position name="Joint_4_act" joint="Joint_4" kp="120" kv="2" ctrllimited="true" forcelimited="true" forcerange="-30 30" ctrlrange="-3.1400000000 3.1400000000"/>
-    <position name="Joint_5_act" joint="Joint_5" kp="120" kv="2" ctrllimited="true" forcelimited="true" forcerange="-30 30" ctrlrange="-0.6981300000 0.6981300000"/>
+    <position name="Joint_5_act" joint="Joint_5" kp="120" kv="2" ctrllimited="true" forcelimited="true" forcerange="-30 30" ctrlrange="-1.5707963268 1.5707963268"/>
     <position name="Joint_6_act" joint="Joint_6" kp="120" kv="2" ctrllimited="false" forcelimited="true" forcerange="-30 30"/>
     <position name="Joint_gripper_up_act" joint="Joint_gripper_up" kp="900" kv="2" ctrllimited="true" ctrlrange="0 0.04" forcelimited="true" forcerange="-60 60"/>
     <position name="Joint_gripper_down_act" joint="Joint_gripper_down" kp="900" kv="2" ctrllimited="true" ctrlrange="0 0.04" forcelimited="true" forcerange="-60 60"/>

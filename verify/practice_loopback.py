@@ -40,12 +40,13 @@ def check():
                 t = stamp/1e6
                 bodies=parts.setdefault(seq,{})
                 bodies.update({i:(flags,pos) for i,flags,pos,_ in wire.decode_bodies(packet)})
-                if len(bodies)!=62:
+                if len(bodies)!=71:
                     continue
                 del parts[seq]
                 flags,pos = bodies[1]
                 score = (bodies[44][0]>>2)&1
                 clock = bodies[43][0]
+                assert bodies[100][1][0]==4. and bodies[101][1][0]==4.
                 samples[seq] = (pos,score,(clock>>1)&511, bool(clock&1024),(bodies[44][0]>>6)&7)
                 # Open the base, drive sideways, then disconnect without releasing A.
                 key = (0 if t<.5 else cc.KEY_W | 1024 if t<1.27 else cc.KEY_A if t<2.35

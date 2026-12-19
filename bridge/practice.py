@@ -16,6 +16,7 @@ from rmuc_field import Field, fixture_xml, align, CELL_CONTACTS
 from field_layout import TRAIN_CELL,NORMAL
 from vehicle_profiles import resolve_vehicle
 from heavy_weapon import ProjectilePool,projectile_xml,BALL_COUNT,BALL_WIRE_START
+from combat import Referee,add_robot_armor
 
 HEAVY_WHEELS=[f"Link_wheel{i}" for i in range(1,5)]
 HEAVY_HOME=[-math.atan2(.92067,.39034),0.]
@@ -63,7 +64,12 @@ class TrainingCell:
         d.eq_active[self.weld]=0
         d.qpos[self.q:self.q+3]=position
         d.qpos[self.q+3:self.q+7]=quat
-        d.qvel[self.v:self.v+6]=0.
+        wrist_velocity=np.zeros(6)
+        mj.mj_objectVelocity(self.model,d,mj.mjtObj.mjOBJ_BODY,self.wrist,wrist_velocity,0)
+        d.qvel[self.v:self.v+3]=wrist_velocity[3:]+np.cross(wrist_velocity[:3],rotation@TRAIN_OFFSET)
+        cell_rotation=np.empty(9)
+        mj.mju_quat2Mat(cell_rotation,quat)
+        d.qvel[self.v+3:self.v+6]=cell_rotation.reshape(3,3).T@wrist_velocity[:3]
         # Place the jaws around the shaft rather than through its centre.
         for joint in self.finger_joints:
             d.qpos[joint.qposadr[0]]=TRAIN_GRIP
@@ -115,24 +121,61 @@ class Round:
         for driver in (self.player,self.bot):
             driver.reset_pose(data)
         self.field=Field(model,data)
+        self.referee=Referee(model,self.field,(self.player,self.bot))
         self.training_cell=None if self.player.heavy else TrainingCell(model,data)
-        self.projectiles=ProjectilePool(model,data) if self.player.heavy else None
+        self.projectiles=ProjectilePool(model,data,self.referee,0) if self.player.heavy else None
+        self.opponent_projectiles=ProjectilePool(model,data,self.referee,1) if self.bot.heavy else None
+        self.pools=[p for p in (self.projectiles,self.opponent_projectiles) if p is not None]
         self.flags={}
         mj.mj_forward(model,data)
 
     def control(self,data,keys,joints,connected=True,grip=None):
-        self.field.step(data, keys if connected else keys & 64)
+        if self.referee.result<0:
+            self.field.step(data,keys if connected else keys&64)
         if self.training_cell and self.training_cell.visible and not self.training_cell.held and data.eq_active[self.training_cell.park]:
             self.training_cell.visible=False
-        if self.opponent_mode=="patrol":
+        self.referee.update(data)
+        if self.opponent_mode=="patrol" and self.referee.alive(1):
             self.bot.auto(data)
         else:
             self.bot.drive(data,0.,0.,0.)
-        self.player.apply(data,keys if self.field.left else keys & 64,joints,grip)
+        allowed=self.referee.alive(0) and self.field.left>0
+        self.player.apply(data,keys if allowed else 0,joints if allowed else self.player.held_targets(data),grip)
         if self.training_cell:
-            self.training_cell.step(data,keys if connected else 0,self.player.grip_target,self.field.is_attached(TRAIN_CELL))
+            self.training_cell.step(data,keys if connected and allowed else 0,self.player.grip_target,self.field.is_attached(TRAIN_CELL))
         if self.projectiles:
-            self.projectiles.step(data,keys if connected and self.field.left else 0)
+            self.projectiles.step(data,keys if connected and allowed else 0)
+        if self.opponent_projectiles:
+            fire=0
+            if self.opponent_mode=="patrol" and self.field.started is not None and self.referee.alive(1) and self.referee.alive(0):
+                origin=data.site_xpos[self.opponent_projectiles.site]
+                target=self.referee.aim_target(data,0,origin)
+                if self.bot.aim_at(data,origin,target) and data.time-self.opponent_projectiles.last_fire>=1.:
+                    fire=1<<18
+            self.opponent_projectiles.step(data,fire)
+
+    def advance(self,data,nsub):
+        """Check projectile impacts after each physics substep."""
+        model=self.player.model
+        if not any(pool.active for pool in self.pools):
+            # Idle projectile pools need no high-rate collision checks.
+            # Preserve the 8 ms control interval with two 4 ms physics steps.
+            if self.pools and nsub%2==0 and model.opt.timestep==.002:
+                model.opt.timestep=.004
+                try:
+                    mj.mj_step(model,data,nstep=nsub//2)
+                finally:
+                    model.opt.timestep=.002
+            else:
+                mj.mj_step(model,data,nstep=nsub)
+        else:
+            for _ in range(nsub):
+                for pool in self.pools:
+                    pool.before_step(data)
+                mj.mj_step(model,data)
+                for pool in self.pools:
+                    pool.inspect_contacts(data)
+        mj.mj_kinematics(model,data)
 
     def update(self,data,keys):
         f=self.field
@@ -144,6 +187,8 @@ class Round:
             self.flags.update(self.projectiles.flags())
             self.flags[1]=1|(min(32767,self.projectiles.shots)<<1)
             self.flags[22]=1|(min(32767,self.projectiles.hits)<<1)
+        if self.opponent_projectiles:
+            self.flags.update(self.opponent_projectiles.flags())
         for k in range(58,70):
             self.flags[k]=int(k not in f.consumed)
         for side in range(2):
@@ -229,6 +274,7 @@ def proxy_robot(index,vehicle=None):
         for geom in xml.find("worldbody").iter("geom"):
             geom.set("contype",str(2<<index))
             geom.set("conaffinity",str(1|8|(4>>index)))
+        add_robot_armor(xml,True)
         return mj.MjSpec.from_string(ET.tostring(xml,encoding="unicode"))
     xml.find("compiler").attrib.pop("meshdir", None)
     for asset in xml.findall("asset"):
@@ -259,6 +305,7 @@ def proxy_robot(index,vehicle=None):
     for g in xml.find("worldbody").iter("geom"):
         g.set("contype", str(2 << index))
         g.set("conaffinity", str(1 | 8 | (4 >> index)))
+    add_robot_armor(xml,False)
     return mj.MjSpec.from_string(ET.tostring(xml, encoding="unicode"))
 
 
@@ -289,17 +336,18 @@ def build(two=False, start=(2., -6., -.14),player_vehicle=None,opponent_vehicle=
             spec.add_equality(name="train_grasp",type=mj.mjtEq.mjEQ_WELD,
                           name1="robot/Link_6",name2=f"field/part{TRAIN_CELL}",
                           objtype=mj.mjtObj.mjOBJ_BODY,active=0,
-                          data=[0.,0.,0.,*TRAIN_OFFSET,*TRAIN_QUAT,1.],
-                          solref=[.012,1.])
-        else:
+                          data=[0.,0.,0.,*TRAIN_OFFSET,*TRAIN_QUAT,.2],
+                          solref=[.018,1.])
+        for i,profile in enumerate(profiles):
+            if profile["layout"]!="heavy_42mm": continue
             ammo=mj.MjSpec.from_string(projectile_xml())
             ammo.option.timestep=.001
             ammo.option.cone=spec.option.cone
             ammo.option.integrator=spec.option.integrator
-            spec.attach(ammo,prefix="ammo/",frame=spec.worldbody.add_frame())
+            spec.attach(ammo,prefix="ammo/" if i==0 else "ammo_bot/",frame=spec.worldbody.add_frame())
     model = spec.compile()
     # Two physics steps per control cycle. Full-resolution MJCF keeps its own settings.
-    model.opt.timestep = .002 if profiles[0]["layout"]=="heavy_42mm" else .004
+    model.opt.timestep = .002 if any(profile["layout"]=="heavy_42mm" for profile in profiles) else .004
     for i,profile in enumerate(profiles):
         prefix = "bot/" if i else "robot/"
         wheels=HEAVY_WHEELS if profile["layout"]=="heavy_42mm" else ["wheel_"+w for w in ("A0","B1","B2","A3")]
@@ -325,6 +373,8 @@ def visual_ids(model):
     ids.update({model.body(f"field/part{k}").id:k for k in range(43,75)})
     if is_heavy(model,"robot/"):
         ids.update({model.body(f"ammo/ball{i}").id:BALL_WIRE_START+i for i in range(BALL_COUNT)})
+    if is_heavy(model,"bot/"):
+        ids.update({model.body(f"ammo_bot/ball{i}").id:BALL_WIRE_START+BALL_COUNT+i for i in range(BALL_COUNT)})
     return ids
 
 
@@ -365,13 +415,18 @@ class Drive(cc.CarController):
             data.qpos[self.model.jnt_qposadr[self.model.actuator_trnid[a,0]]] = angle
             data.ctrl[a] = angle
 
+    def held_targets(self,data):
+        return data.qpos[self.joint_q].copy()
+
     def apply(self, data, keys, joints, grip=None):
         self.keys, self.joints = keys, joints
         self.movement(data,keys)
-        for a, angle in zip(self.arm_acts, joints):
+        for i,(a,angle) in enumerate(zip(self.arm_acts,joints)):
             if self.model.actuator_ctrllimited[a]:
                 lo, hi = self.model.actuator_ctrlrange[a]
                 angle=min(hi, max(lo, angle))
+            if i==4:
+                angle=data.ctrl[a]+np.clip(angle-data.ctrl[a],-.012,.012)
             data.ctrl[a] = angle
         self.grip_target = (.035 if keys & 64 else 0.) if grip is None else float(np.clip(grip,0.,.035))
         increment=.12*.008
@@ -445,4 +500,19 @@ class HeavyDrive(Drive):
         data.ctrl[self.arm_acts[0]]=HEAVY_HOME[0]+yaw
         lo,hi=self.model.actuator_ctrlrange[self.arm_acts[1]]
         data.ctrl[self.arm_acts[1]]=np.clip(pitch,lo,hi)
+
+    def held_targets(self,data):
+        return data.qpos[self.joint_q]-HEAVY_HOME
+
+    def aim_at(self,data,origin,target):
+        delta=target-origin
+        distance=np.linalg.norm(delta[:2])
+        yaw=self._yaw(data.qpos[self.q+3:self.q+7])-math.atan2(delta[1],delta[0])
+        current=data.qpos[self.joint_q[0]]-HEAVY_HOME[0]
+        yaw=current+math.remainder(yaw-current,math.tau)
+        pitch=math.atan2(delta[2]+.5*9.81*(distance/16.)**2,max(.1,distance))
+        lo,hi=self.model.actuator_ctrlrange[self.arm_acts[1]]
+        pitch=float(np.clip(pitch,lo,hi))
+        data.ctrl[self.arm_acts]=[HEAVY_HOME[0]+yaw,pitch]
+        return distance<9. and abs(yaw-current)<.045 and abs(pitch-data.qpos[self.joint_q[1]])<.045
 

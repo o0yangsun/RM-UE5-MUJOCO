@@ -230,8 +230,11 @@ def main() -> int:
                     if rx_pkts % 200 == 0:
                         print(f"[ctrl] rx={rx_pkts} keys={cur_keys:06b}", file=sys.stderr, flush=True)
 
-            mujoco.mj_step(model, data, nstep=nsub)
-            mujoco.mj_kinematics(model, data)
+            if training:
+                training.advance(data,nsub)
+            else:
+                mujoco.mj_step(model,data,nstep=nsub)
+                mujoco.mj_kinematics(model,data)
             if training:
                 training.update(data, cur_keys)
                 flags = training.flags
@@ -245,6 +248,8 @@ def main() -> int:
                 payload.append(
                     (wire[i], flags.get(wire[i], P.FLAG_VISIBLE), tuple(data.xpos[i]), tuple(data.xquat[i]))
                 )
+            if training:
+                payload.extend(training.referee.records(data))
             last = payload
             for pkt in P.encode_frame(seq, int(round(data.time * 1e6)), payload):
                 try:

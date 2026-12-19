@@ -15,6 +15,8 @@
 
 class FSocket;
 class FUdpSocketReceiver;
+class UMeshComponent;
+class UMaterialInstanceDynamic;
 struct FIPv4Endpoint;
 
 UCLASS(ClassGroup = (RMUE), meta = (BlueprintSpawnableComponent))
@@ -87,6 +89,14 @@ public:
     bool bAssemblyRejected = false;
     uint16 TrainingCellState = 0;
     float JointAngle[6] = {};
+    int32 Health[2]={400,400},MaxHealth[2]={400,400},Damage[2]={0,0};
+    int32 Shots[2]={0,0},Hits[2]={0,0},Heat[2]={0,0},Kills[2]={0,0};
+    int32 BaseHealth[2]={10000,10000},PostHealth[2]={1000,1000},ControlScore[2]={0,0};
+    int32 CoreStage[2]={0,0},CoreLevel[2]={1,1},Coins[2]={0,0};
+    int32 ArmorFlash[2]={0,0};
+    bool bOverheated[2]={false,false},bCoreMoving[2]={false,false};
+    float CoreQ[2]={0,0};
+    int32 MatchResult=-1;
 
     double FrameAge = 1e6;
 
@@ -97,6 +107,17 @@ protected:
                                FActorComponentTickFunction* ThisTickFunction) override;
 
 private:
+    struct FSignalSurface
+    {
+        TWeakObjectPtr<UMeshComponent> Mesh;
+        int32 Id=0;
+        int32 LastColor=-1;
+        bool bArmor=false;
+    };
+    TArray<FSignalSurface> SignalSurfaces;
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UMaterialInstanceDynamic>> SignalMaterials;
+    void UpdateSignals();
     void HandleDatagram(const FArrayReaderPtr& Reader, const FIPv4Endpoint& Endpoint);
 
     FSocket* Socket = nullptr;

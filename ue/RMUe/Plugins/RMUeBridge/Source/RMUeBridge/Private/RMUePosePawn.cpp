@@ -6,6 +6,7 @@
 #include "DynamicRHI.h"
 #include "RMUePoseReceiver.h"
 #include "Engine/World.h"
+#include "Engine/GameViewportClient.h"
 
 #include "Components/InputComponent.h"
 #include "EngineUtils.h"
@@ -62,6 +63,16 @@ void ARMUePosePawn::SetupPlayerInputComponent(UInputComponent* PlayerInputCompon
     if (PlayerInputComponent == nullptr)
     {
         return;
+    }
+    if (bHeavyVehicle)
+    {
+        if (auto* PC=Cast<APlayerController>(GetController()))
+        {
+            PC->SetInputMode(FInputModeGameOnly());
+            PC->bShowMouseCursor=false;
+        }
+        if (auto* Viewport=GetWorld()->GetGameViewport())
+            Viewport->SetMouseCaptureMode(EMouseCaptureMode::CapturePermanently_IncludingInitialMouseDown);
     }
 
     struct FKeyPair { FKey Key; void (ARMUePosePawn::*Down)(); void (ARMUePosePawn::*Up)(); };
@@ -153,13 +164,14 @@ void ARMUePosePawn::Tick(float DeltaSeconds)
         if (bHeavyVehicle)
         {
             Keys=PC->IsInputKeyDown(EKeys::LeftMouseButton)?Keys|262144:Keys&~262144;
-            if (PC->IsInputKeyDown(EKeys::RightMouseButton) && !bShowControls && !IsIntroPlaying())
+            if (!bShowControls && !IsIntroPlaying())
             {
                 float DX=0,DY=0;
                 PC->GetInputMouseDelta(DX,DY);
-                Joints[0]+=.004f*DX;
-                Joints[1]=FMath::Clamp(Joints[1]-.004f*DY,-.2617994f,.6108652f);
-                bHoming=false;
+                const float Sensitivity=PC->IsInputKeyDown(EKeys::RightMouseButton)?.0016f:.004f;
+                Joints[0]+=Sensitivity*DX;
+                Joints[1]=FMath::Clamp(Joints[1]-Sensitivity*DY,-.2617994f,.6108652f);
+                if (!FMath::IsNearlyZero(DX)||!FMath::IsNearlyZero(DY)) bHoming=false;
             }
         }
         if (PC->IsInputKeyDown(EKeys::RightBracket) || PC->IsInputKeyDown(EKeys::LeftBracket))
@@ -168,8 +180,8 @@ void ARMUePosePawn::Tick(float DeltaSeconds)
             const float Dir = PC->IsInputKeyDown(EKeys::RightBracket) ? 1.0f : -1.0f;
             const int32 J = FMath::Clamp(GetJoint() - 1, 0, kJointCount - 1);
             // HTML firmware bounds transformed to CAD joint coordinates.
-            static constexpr float MinJ[] = {-2.4f,-1.052802449f,-.032006122f,-3.14f,-.69813f};
-            static constexpr float MaxJ[] = {2.4f,1.097197551f,2.667993878f,3.14f,.69813f};
+            static constexpr float MinJ[] = {-2.4f,-1.052802449f,-.032006122f,-3.14f,-1.570796327f};
+            static constexpr float MaxJ[] = {2.4f,1.097197551f,2.667993878f,3.14f,1.570796327f};
             Joints[J] += Dir * (bShift ? .15f : .9f) * FMath::Min(.08f,DeltaSeconds);
             if (bHeavyVehicle)
             {

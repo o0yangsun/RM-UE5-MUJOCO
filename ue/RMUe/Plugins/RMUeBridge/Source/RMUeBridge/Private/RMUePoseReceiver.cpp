@@ -3,6 +3,9 @@
 #include "Common/UdpSocketBuilder.h"
 #include "Common/UdpSocketReceiver.h"
 #include "EngineUtils.h"
+#include "Components/MeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
 #include "GameFramework/Actor.h"
 #include "Interfaces/IPv4/IPv4Endpoint.h"
 #include "Sockets.h"
@@ -40,6 +43,22 @@ void URMUePoseReceiver::BindTaggedActorsInWorld(UWorld* World)
     }
 
     BoundActors.Reset();
+    SignalSurfaces.Reset();
+    if (SignalMaterials.IsEmpty())
+    {
+        auto* Parent=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/RMTraining/M_CoreLamp.M_CoreLamp"));
+        if (Parent)
+        {
+            const FLinearColor Colors[]={FLinearColor(.015,.015,.017),FLinearColor(2.2,2.2,2.2),
+                FLinearColor(2.8,.04,.018),FLinearColor(.025,.52,2.8),FLinearColor(.018,2.8,.05)};
+            for (const FLinearColor& C:Colors)
+            {
+                auto* MI=UMaterialInstanceDynamic::Create(Parent,this);
+                MI->SetVectorParameterValue(TEXT("LampColor"),C);
+                SignalMaterials.Add(MI);
+            }
+        }
+    }
     BoundWorld = World;
     for (TActorIterator<AActor> It(World); It; ++It)
     {
@@ -47,6 +66,16 @@ void URMUePoseReceiver::BindTaggedActorsInWorld(UWorld* World)
         for (const FName& Tag : Actor->Tags)
         {
             const FString Str = Tag.ToString();
+            if (Str.StartsWith(TEXT("RMLAMP:"))||Str.StartsWith(TEXT("RMARMOR:")))
+            {
+                if (auto* Mesh=Cast<UMeshComponent>(Actor->GetRootComponent()))
+                {
+                    const bool bArmor=Str.StartsWith(TEXT("RMARMOR:"));
+                    const int32 Id=FCString::Atoi(*Str.RightChop(bArmor?8:7));
+                    SignalSurfaces.Add({Mesh,Id,-1,bArmor});
+                }
+                continue;
+            }
             if (!Str.StartsWith(TEXT("RMUE:")))
             {
                 continue;
@@ -57,6 +86,52 @@ void URMUePoseReceiver::BindTaggedActorsInWorld(UWorld* World)
     }
     UE_LOG(LogTemp, Display, TEXT("[RMUE] bound %d tagged actors (world=%s, type=%d)"),
            BoundActors.Num(), *World->GetName(), static_cast<int32>(World->WorldType));
+}
+
+void URMUePoseReceiver::UpdateSignals()
+{
+    if (SignalMaterials.Num()!=5) return;
+    const auto Blink=[this](float Hz){return FMath::Frac(SimSeconds*Hz)<.5;};
+    for (auto& Signal:SignalSurfaces)
+    {
+        UMeshComponent* Mesh=Signal.Mesh.Get();
+        if (!Mesh) continue;
+        int Color=0;
+        if (Signal.bArmor)
+        {
+            const int Team=Signal.Id/4,Plate=Signal.Id%4;
+            if (Team<0||Team>1) continue;
+            Color=Health[Team]<=0?0:ArmorFlash[Team]==Plate+1?1:Team?3:2;
+        }
+        else
+        {
+            const int Side=(Signal.Id-200)/38,Segment=(Signal.Id-200)%38;
+            if (Side<0||Side>1) continue;
+            const int Stage=CoreStage[Side],TeamColor=Side?2:3;
+            const bool Arc=Segment<36;
+            if (bCoreMoving[Side])
+                Color=Arc?((Segment+36-FMath::FloorToInt(SimSeconds*18)%36)%36<4?1:0):TeamColor;
+            else if (Stage==0||Stage>=7) Color=Arc?0:TeamColor;
+            else if (Stage==6) Color=Blink(3)?(Arc?1:TeamColor):0;
+            else if (Stage==5) Color=Arc?(Segment==24?4:0):TeamColor;
+            else if (Stage==4 && FMath::Abs(CoreQ[Side])>2.f)
+            {
+                const int Current=FMath::Clamp(FMath::RoundToInt(17.5f+CoreQ[Side]/5.f),0,35);
+                Color=Arc?(Segment==24?TeamColor:Segment==Current?1:0):TeamColor;
+            }
+            else if (Stage==4) Color=Arc?(Blink(1)?1:0):TeamColor;
+            else
+            {
+                const float Hz=Arc?1.f:Stage==3|| (Stage==2&&Segment==37)?3.f:1.f;
+                Color=Blink(Hz)?(Arc?1:TeamColor):0;
+            }
+        }
+        if (Color!=Signal.LastColor)
+        {
+            for (int Section=0;Section<Mesh->GetNumMaterials();++Section) Mesh->SetMaterial(Section,SignalMaterials[Color]);
+            Signal.LastColor=Color;
+        }
+    }
 }
 
 void URMUePoseReceiver::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -167,11 +242,12 @@ void URMUePoseReceiver::HandleDatagram(const FArrayReaderPtr& Reader, const FIPv
         LastSeq = Seq;
         Advance();
         LatestSeq = Seq;
-        LastBodiesPerFrame = Bodies.Num();
+        LastBodiesPerFrame = 0;
         Latest.Reset();
         for (const FRMUeBodyPose& Pose : Bodies)
         {
             Latest.Add(Pose.BodyId, Pose);
+            if (Pose.BodyId<100||Pose.BodyId>108) ++LastBodiesPerFrame;
         }
         LatestArrivalSeconds = FPlatformTime::Seconds();
         return;
@@ -195,7 +271,7 @@ void URMUePoseReceiver::HandleDatagram(const FArrayReaderPtr& Reader, const FIPv
             for (const FRMUeBodyPose& Pose : Pair.Value)
             {
                 Latest.Add(Pose.BodyId, Pose);
-                ++Total;
+                if (Pose.BodyId<100||Pose.BodyId>108) ++Total;
             }
         }
         LastBodiesPerFrame = Total;
@@ -261,6 +337,7 @@ void URMUePoseReceiver::ApplyLatestNow()
             SimSeconds = PreviousSim + Step * Alpha;
             for (auto& Pair : Snapshot)
             {
+                if (Pair.Key>=100&&Pair.Key<=108) continue;
                 if (const FRMUeBodyPose* P = Previous.Find(Pair.Key))
                 {
                     if ((P->Flags&1)==(Pair.Value.Flags&1))
@@ -307,6 +384,31 @@ void URMUePoseReceiver::ApplyLatestNow()
             }
         }
     }
+    for (int Team=0;Team<2;++Team)
+    {
+        if (const auto* H=Snapshot.Find(100+Team))
+        {
+            Health[Team]=FMath::RoundToInt(H->Position.X);MaxHealth[Team]=FMath::RoundToInt(H->Position.Y);
+            Damage[Team]=FMath::RoundToInt(H->Position.Z);ArmorFlash[Team]=(H->Flags>>1)&7;
+        }
+        if (const auto* W=Snapshot.Find(102+Team))
+        {
+            Shots[Team]=FMath::RoundToInt(W->Position.X);Hits[Team]=FMath::RoundToInt(W->Position.Y);
+            Heat[Team]=FMath::RoundToInt(W->Position.Z);bOverheated[Team]=(W->Flags&2)!=0;
+        }
+        if (const auto* B=Snapshot.Find(104+Team))
+        {
+            BaseHealth[Team]=FMath::RoundToInt(B->Position.X);PostHealth[Team]=FMath::RoundToInt(B->Position.Y);
+            ControlScore[Team]=FMath::RoundToInt(B->Position.Z);Kills[Team]=B->Flags>>1;
+        }
+        if (const auto* C=Snapshot.Find(106+Team))
+        {
+            CoreStage[Team]=(C->Flags>>1)&15;bCoreMoving[Team]=(C->Flags&32)!=0;
+            CoreQ[Team]=float(C->Position.X);CoreLevel[Team]=FMath::RoundToInt(C->Position.Y);
+            Coins[1-Team]=FMath::RoundToInt(C->Position.Z);
+        }
+    }
+    if (const auto* M=Snapshot.Find(108)) MatchResult=(M->Flags>>1)-1;
 
     for (const TPair<int32, TWeakObjectPtr<AActor>>& Pair : BoundActors)
     {
@@ -319,9 +421,10 @@ void URMUePoseReceiver::ApplyLatestNow()
         // Keep the designer's scale: a two-argument FTransform has scale (1,1,1)
         // and would silently resize every driven actor.
         const FTransform Target(Pose->Rotation, Pose->Position, Actor->GetActorScale3D());
-        if (Pair.Key==74 || (Pair.Key>=58 && Pair.Key<70) || (Pair.Key>=75 && Pair.Key<87)) Actor->SetActorHiddenInGame((Pose->Flags&1)==0);
+        if (Pair.Key==74 || (Pair.Key>=58 && Pair.Key<70) || (Pair.Key>=75 && Pair.Key<99)) Actor->SetActorHiddenInGame((Pose->Flags&1)==0);
         Actor->SetActorTransform(Target, false, nullptr, ETeleportType::TeleportPhysics);
     }
+    UpdateSignals();
 
     // Throttled trace so a headless run can prove actors really move.
     const double Now = FPlatformTime::Seconds();

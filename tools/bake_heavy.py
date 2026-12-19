@@ -3,6 +3,7 @@ import struct
 
 import numpy as np
 import trimesh
+from indexed_mesh import indexed
 
 from project_env import ROOT
 
@@ -17,18 +18,7 @@ def main():
         for identifier,(name,material) in links.items():
             mesh=trimesh.load(source/f"{name}.stl",force="mesh",process=False)
             triangles=np.asarray(mesh.triangles*[100,-100,100],dtype=np.float32)
-            # Reflection reverses winding. Split vertices on the six major
-            # normal directions to retain CAD panel creases; accumulate
-            # area-weighted normals within each smooth connected direction.
-            normals=np.cross(triangles[:,2]-triangles[:,0],triangles[:,1]-triangles[:,0])
-            dominant=np.argmax(np.abs(normals),axis=1)
-            groups=2*dominant+(normals[np.arange(len(normals)),dominant]<0)
-            payload=np.column_stack((np.round(triangles.reshape(-1,3),4),np.repeat(groups,3)))
-            unique,indices=np.unique(payload,axis=0,return_inverse=True)
-            smooth=np.zeros((len(unique),3),dtype=np.float32)
-            np.add.at(smooth,indices,np.repeat(normals,3,axis=0))
-            smooth/=np.maximum(np.linalg.norm(smooth,axis=1)[:,None],1e-12)
-            vertices=np.column_stack((unique[:,:3],smooth))
+            vertices,indices=indexed(triangles)
             output.write(struct.pack("<IIII",identifier,material,len(vertices),len(indices)))
             output.write(np.asarray(vertices,dtype="<f4").tobytes())
             output.write(np.asarray(indices,dtype="<u4").tobytes())

@@ -9,6 +9,7 @@ from collections import defaultdict
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'bridge'))
 from field_layout import FRAME,ORIGINS,TRAIN_CELL
+from indexed_mesh import indexed
 import numpy as np
 def read(i):
  with open(ROOT/f'arena/assets/visual_{i:03d}.msh','rb') as f:
@@ -89,30 +90,50 @@ def main():
     out=ROOT/'ue/RMUe/Content/RMTraining/field25.bin'
     batches=defaultdict(list)
     count=0
+    arc=[[],[]]
     for i in sources:
         v,f=read(i)
         count+=len(f)
         for t,c,s in pieces(v,f):
             k,m=group(i,c,s)
+            if i==20 and k in (52,55):
+                side=(k-52)//3
+                point=(c-ORIGINS[k])@FRAME
+                # Sort physical segments from left to right along the fan.
+                angle=np.arctan2(point[1]*(1-2*side),point[2])
+                arc[side].append((angle,v[f[t]]))
+                continue
+            if i in (13,22) and k in (52,55):
+                k=200+38*((k-52)//3)+36
+            if i==23 and k in (72,73):
+                k=200+38*(k-72)+37
             batches[k,m].append(v[f[t]])
+    for side,segments in enumerate(arc):
+        assert len(segments)==36,(side,len(segments))
+        for index,(_,tri) in enumerate(sorted(segments,key=lambda item:item[0])):
+            batches[200+side*38+index,4].append(tri)
     # Duplicate only the removable energy unit mesh for training. All twelve
     # original units and their supports continue to use their existing actors.
     for (k,m),sections in list(batches.items()):
         if k==58:
             batches[TRAIN_CELL,m]=sections.copy()
             count+=sum(len(s) for s in sections)
-    assert set(ORIGINS)=={i for i,_ in batches if i}
+    assert set(ORIGINS)=={i for i,_ in batches if 0<i<200}
     with out.with_suffix('.tmp').open('wb') as fp:
-        fp.write(struct.pack('<III',2501,len(sources),len(batches)))
+        fp.write(struct.pack('<III',2502,len(sources),len(batches)))
         np.array(sources,'<i4').tofile(fp)
         for (k,m),parts in sorted(batches.items()):
             tri=np.concatenate(parts)
             count-=len(tri)
             origin=ORIGINS[58] if k==TRAIN_CELL else ORIGINS.get(k,0)
+            if k>=200:
+                side,segment=divmod(k-200,38)
+                origin=ORIGINS[72+side if segment==37 else 52+3*side]
             v=((tri.reshape(-1,3)-origin)*[100,-100,100]).astype('<f4')
-            # Keep the original winding: MJ right-handed CCW becomes UE clockwise.
-            fp.write(struct.pack('<III',k,m,len(v)))
-            v.tofile(fp)
+            verts,indices=indexed(v)
+            fp.write(struct.pack('<IIII',k,m,len(verts),len(indices)))
+            verts.tofile(fp)
+            indices.tofile(fp)
         assert count==0
     out.with_suffix('.tmp').replace(out)
     print(out,out.stat().st_size,len(batches))
