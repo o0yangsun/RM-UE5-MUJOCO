@@ -1,0 +1,419 @@
+#include "RMUeGameMode.h"
+#include "ProceduralMeshComponent.h"
+#include "Serialization/MemoryReader.h"
+#include "RMUePosePawn.h"
+#include "RMUePoseReceiver.h"
+#include "Engine/Canvas.h"
+#include "Engine/Engine.h"
+#include "Engine/Font.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
+#include "Engine/Texture2D.h"
+#include "Misc/FileHelper.h"
+#include "Engine/DirectionalLight.h"
+#include "Engine/RectLight.h"
+#include "Components/RectLightComponent.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Materials/MaterialInterface.h"
+#include "GameFramework/PlayerController.h"
+#include "EngineUtils.h"
+#include "Engine/World.h"
+
+namespace
+{
+    const FLinearColor Ink(.008,.016,.028,.86), White(.94,.96,1), Dim(.50,.66,.73);
+    const FLinearColor Red(1,.19,.13), Blue(.13,.53,1), Mint(.12,.95,.77), Gold(1,.63,.12);
+
+    void Paint(UStaticMeshComponent* C, UMaterialInterface* Material)
+    {
+        if (Material) for (int i=0; i<C->GetNumMaterials(); ++i) C->SetMaterial(i,Material);
+    }
+
+    void InstallField(UWorld* World,const TArray<UMaterialInterface*>& Materials)
+    {
+        TArray<uint8> Bytes;
+        if (!FFileHelper::LoadFileToArray(Bytes,*(FPaths::ProjectContentDir()/TEXT("RMTraining/field25.bin"))))
+        {
+            UE_LOG(LogTemp,Error,TEXT("Rebuild field25.bin with tools/bake_field.py"));
+            return;
+        }
+        FMemoryReader File(Bytes);
+        int32 Version=0,NS=0,NB=0;
+        File << Version << NS << NB;
+        if (Version!=2501 || NS<1 || NS>255 || NB<1 || NB>512) return;
+        TSet<int32> Sources;
+        for (int i=0;i<NS;i++) { int32 Id; File << Id; Sources.Add(Id); }
+        TMap<int32,UProceduralMeshComponent*> Comps;
+        for (int Batch=0;Batch<NB;Batch++)
+        {
+            int32 Id,M,N;
+            File << Id << M << N;
+            if (File.IsError() || N<3 || N%3 || N>6000000 || !Materials.IsValidIndex(M) ||
+                File.Tell()+12LL*N>File.TotalSize()) return;
+            auto*& Mesh=Comps.FindOrAdd(Id);
+            if (!Mesh)
+            {
+                auto* A=World->SpawnActor<AActor>();
+                Mesh=NewObject<UProceduralMeshComponent>(A);
+                Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                Mesh->SetMobility(EComponentMobility::Movable);
+                A->SetRootComponent(Mesh);
+                A->AddInstanceComponent(Mesh);
+                if (Id)
+                {
+                    A->Tags.Add(FName(*FString::Printf(TEXT("RMUE:%d"),Id)));
+                    A->SetActorLocation(FVector(0,0,-5000));
+                }
+            }
+            FProcMeshSection Section;
+            Section.bEnableCollision=false;
+            Section.ProcVertexBuffer.SetNum(N);
+            Section.ProcIndexBuffer.SetNumUninitialized(N);
+            const FVector3f* Pos=reinterpret_cast<const FVector3f*>(Bytes.GetData()+File.Tell());
+            for(int i=0;i<N;i+=3)
+            {
+                const FVector P(Pos[i]),Q(Pos[i+1]),R(Pos[i+2]);
+                const FVector Normal=FVector::CrossProduct(R-P,Q-P).GetSafeNormal();
+                for(int k=i;k<i+3;k++)
+                {
+                    auto& V=Section.ProcVertexBuffer[k];
+                    V.Position=FVector(Pos[k]);
+                    V.Normal=Normal;
+                    Section.SectionLocalBox+=V.Position;
+                    Section.ProcIndexBuffer[k]=k;
+                }
+            }
+            File.Seek(File.Tell()+12LL*N);
+            const int SectionId=Mesh->GetNumSections();
+            Mesh->SetProcMeshSection(SectionId,Section);
+            Mesh->SetMaterial(SectionId,Materials[M]);
+        }
+        int Hidden=0;
+        for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
+        {
+            auto* C=It->GetStaticMeshComponent();
+            if (!C || !C->GetStaticMesh()) continue;
+            const FString Name=C->GetStaticMesh()->GetName();
+            if (!Name.StartsWith(TEXT("vis_")) || !Name.Contains(TEXT("_visual_"))) continue;
+            if (Sources.Contains(FCString::Atoi(*Name.Right(3))))
+            {
+                It->SetActorHiddenInGame(true);
+                It->SetActorEnableCollision(false);
+                ++Hidden;
+            }
+        }
+        for (auto& Pair:Comps) Pair.Value->RegisterComponent();
+        UE_LOG(LogTemp,Display,TEXT("[RMUE] field groups=%d replaced=%d/%d"),Comps.Num(),Hidden,NS);
+    }
+
+    void SetupTraining(UWorld* World)
+    {
+        auto Mat = [](const TCHAR* Name)
+        {
+            return LoadObject<UMaterialInterface>(nullptr,*FString::Printf(TEXT("/Game/RMTraining/%s.%s"),Name,Name));
+        };
+        auto* Day = Mat(TEXT("M_WindowView"));
+        auto* Steel = Mat(TEXT("M_Steel"));
+        auto* Tire = Mat(TEXT("M_Rubber"));
+        auto* Ivory = Mat(TEXT("M_Ivory"));
+        auto* Scarlet = Mat(TEXT("M_Vermilion"));
+        auto* Azure = Mat(TEXT("M_Cobalt"));
+        auto* Cyan = Mat(TEXT("M_Aqua"));
+        auto* Track = Mat(TEXT("M_Mat24"));
+        auto* Hall = Mat(TEXT("M_Hall24"));
+        auto* Line = Mat(TEXT("M_Line24"));
+        auto* Satin = Mat(TEXT("M_Satin24"));
+        auto* Ore = Mat(TEXT("M_Amber24"));
+        TMap<int32,UStaticMeshComponent*> Parts;
+        TArray<FTransform> Windows;
+        auto* Glass = LoadObject<UStaticMesh>(nullptr,TEXT("/Game/Hall/hall-wall-mod-275ea046/StaticMeshes/hall-wall-module_4.hall-wall-module_4"));
+        for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
+        {
+            auto* C = It->GetStaticMeshComponent();
+            if (!C || !C->GetStaticMesh()) continue;
+            const FString Name = C->GetStaticMesh()->GetName();
+            if (Name.StartsWith(TEXT("vis_")))
+            {
+                // Training arena GLB groups surfaces by original material.
+                const int Surface = FCString::Atoi(*Name.Mid(4));
+                switch (Surface)
+                {
+                    case 1: case 8: Paint(C,Track); break;
+                    case 2: Paint(C,Line); break;
+                    case 4: case 5: case 12: case 32: case 66: Paint(C,Satin); break;
+                    case 9: Paint(C,Cyan); break;
+                    case 11: case 31: case 69: Paint(C,Steel); break;
+                }
+            }
+            if (Name.StartsWith(TEXT("hall-wall")) && !Name.EndsWith(TEXT("_3")) && !Name.EndsWith(TEXT("_4")))
+                Paint(C,Hall);
+            // Let the key light through the ceiling, retaining shadows from the trusses.
+            if (Name == TEXT("Cube") && C->Bounds.Origin.Z > 510 && C->Bounds.BoxExtent.X > 1200)
+                C->SetCastShadow(false);
+            if (Name.Contains(TEXT("wall")) && Name.EndsWith(TEXT("_3")))
+            {
+                Paint(C,Steel);
+                Windows.Add(C->GetComponentTransform());
+            }
+            if (Name.Contains(TEXT("truss"))) Paint(C,Steel);
+            for (const FName& Tag : It->Tags)
+            {
+                const FString S = Tag.ToString();
+                if (S.StartsWith(TEXT("RMUE:")))
+                    Parts.Add(FCString::Atoi(*S.RightChop(5)),C);
+            }
+        }
+        // One shadowed light for the hall, with the overhead panels providing soft fill.
+        for (TActorIterator<ARectLight> It(World); It; ++It)
+        {
+            if (auto* Fill = It->FindComponentByClass<URectLightComponent>())
+            {
+                Fill->SetCastShadows(false);
+                Fill->SetIntensity(Fill->Intensity * .87f);
+            }
+        }
+        for (TActorIterator<ADirectionalLight> It(World); It; ++It)
+            It->GetLightComponent()->SetVisibility(false);
+        auto* Sun = World->SpawnActor<ADirectionalLight>();
+        auto* Key = Sun->FindComponentByClass<UDirectionalLightComponent>();
+        Key->SetMobility(EComponentMobility::Movable);
+        Sun->SetActorRotation(FRotator(-53, 38, 0));
+        Key->SetIntensity(.078f);
+        Key->SetLightColor(FLinearColor(.91f,.953f,1.f));
+        Key->SetCastShadows(true);
+        Key->SetShadowBias(.25f);
+        Key->SetLightSourceAngle(3.6f);
+        Key->SetDynamicShadowDistanceMovableLight(2700.f);
+        auto Spawn = [World](UStaticMesh* Mesh, int Id, UMaterialInterface* M, FVector Scale, FVector Loc)
+        {
+            AStaticMeshActor* A = World->SpawnActor<AStaticMeshActor>();
+            auto* C = A->GetStaticMeshComponent();
+            C->SetMobility(EComponentMobility::Movable);
+            C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            C->SetStaticMesh(Mesh);
+            Paint(C,M);
+            A->SetActorScale3D(Scale);
+            A->SetActorLocation(Loc);
+            if (Id>0) A->Tags.Add(FName(*FString::Printf(TEXT("RMUE:%d"), Id)));
+            return A;
+        };
+        if (Glass) for (const FTransform& T : Windows)
+        {
+            auto* Pane = Spawn(Glass,0,Day,T.GetScale3D(),T.GetLocation());
+            Pane->SetActorTransform(T);
+            Pane->GetStaticMeshComponent()->SetCastShadow(false);
+        }
+        for (const auto& Entry: Parts)
+        {
+            const int Id = Entry.Key;
+            auto* C = Entry.Value;
+            C->SetCastShadow(true);
+            const bool Team = Id==2 || Id==17 || Id==8;
+            auto* Common = Id>=18 ? Tire : ((Id==6 || Id==10 || Id==14) ? Ivory : Steel);
+            Paint(C,Team ? Scarlet : Common);
+            Spawn(C->GetStaticMesh(),Id+21,Team ? Azure : Common,C->GetComponentScale(),FVector(0,0,-3000));
+        }
+        InstallField(World,{Steel,Satin,Scarlet,Azure,Ivory,Ore,Cyan,Tire});
+        auto* Armor=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube"));
+        for (int Team=0;Team<2;++Team)
+        {
+            const double Sign=Team?-1.:1.;
+            const FVector Center(1162.4*Sign,0,0);
+            for (int i=0;i<3;++i)
+            {
+                const FRotator R(0,120*i+(Team?0:180),0);
+                for (int j=0;j<2;++j)
+                {
+                    auto* Plate=Spawn(Armor,0,Team?Scarlet:Azure,FVector(.055,.146,.145),
+                        Center+R.Vector()*19+FVector(0,0,66+16*j));
+                    Plate->SetActorRotation(R);
+                }
+            }
+        }
+        UE_LOG(LogTemp,Display,TEXT("[RMUE] training meshes=%d windows=%d daylight=%d"),Parts.Num(),Windows.Num(),Day && Glass);
+    }
+}
+
+ARMUeGameMode::ARMUeGameMode()
+{
+    DefaultPawnClass = ARMUePosePawn::StaticClass();
+    HUDClass = ARMUeOverlay::StaticClass();
+}
+
+void ARMUeGameMode::StartPlay()
+{
+    const bool Training = FParse::Param(FCommandLine::Get(),TEXT("RMTraining"));
+    if (Training) SetupTraining(GetWorld());
+    Super::StartPlay();
+    if (Training)
+    {
+        bool Found = false;
+        for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+        {
+            if (auto* R = It->FindComponentByClass<URMUePoseReceiver>())
+            {
+                R->BindTaggedActors();
+                Found = true;
+            }
+        }
+        if (!Found) GEngine->Exec(GetWorld(),TEXT("RMUE.Host 45100"));
+    }
+}
+
+ARMUeOverlay::ARMUeOverlay() {}
+
+void ARMUeOverlay::BeginPlay()
+{
+    Super::BeginPlay();
+    TArray<uint8> Elev;
+    const FString Path = FPaths::ProjectContentDir()/TEXT("RMTraining/arena_height.u8");
+    if (!FFileHelper::LoadFileToArray(Elev,*Path) || Elev.Num()!=224*128) return;
+    TArray64<uint8> Pixels;
+    Pixels.Reserve(Elev.Num()*4);
+    for (int i=0;i<Elev.Num();++i)
+    {
+        const int H = Elev[i];
+        const int Delta = FMath::Max(FMath::Abs(H-Elev[i%224?i-1:i]),FMath::Abs(H-Elev[i>=224?i-224:i]));
+        const int L = (H==0 ? 0 : FMath::Clamp((H-18)/2,6,65)) + (Delta>14 ? 38 : 0);
+        Pixels.Add(44+L);
+        Pixels.Add(31+L);
+        Pixels.Add(17+L);
+        Pixels.Add(255);
+    }
+    MapTexture = UTexture2D::CreateTransient(224,128,PF_B8G8R8A8,NAME_None,Pixels);
+    if (MapTexture) MapTexture->UpdateResource();
+}
+
+void ARMUeOverlay::Panel(float X, float Y, float W, float H, const FLinearColor& Fill, const FLinearColor& Edge)
+{
+    DrawRect(Fill,X,Y,W,H);
+    DrawRect(Edge,X,Y,W,2);
+}
+void ARMUeOverlay::Text(const FString& S, float X, float Y, const FLinearColor& C, float Scale, bool bCenter)
+{
+    UFont* Font = GEngine->GetLargeFont();
+    if (!Font) return;
+    float TW=0, TH=0;
+    GetTextSize(S,TW,TH,Font,Scale);
+    DrawText(S,C,bCenter ? X-TW/2 : X,Y,Font,Scale);
+}
+
+void ARMUeOverlay::DrawHUD()
+{
+    Super::DrawHUD();
+    auto* P = Cast<ARMUePosePawn>(GetOwningPawn());
+    if (!Canvas || !P || !P->Base.IsValid()) return;
+    const float W = Canvas->ClipX, H = Canvas->ClipY, X = W*.5f, Y = H*.5f;
+    const float S = FMath::Clamp(FMath::Min(W/1280,H/720),.46f,1.6f);
+    const URMUePoseReceiver* State = P->ReceiverRef.Get();
+    if (!State) return;
+    if (P->IsIntroPlaying())
+    {
+        Panel(X-265*S,H-148*S,530*S,110*S,Ink,Blue);
+        Text(TEXT("ROBOMASTER 2027"),X,H-134*S,White,1.8f*S,true);
+        Text(TEXT("ENTERING THE ARENA"),X,H-99*S,Mint,.9f*S,true);
+        DrawRect(FLinearColor(.12,.2,.27,.9),X-220*S,H-72*S,440*S,4*S);
+        DrawRect(Mint,X-220*S,H-72*S,440*S*P->IntroProgress(),4*S);
+        Text(TEXT("ENTER  SKIP"),X,H-61*S,Dim,.8f*S,true);
+        return;
+    }
+    if (P->ShowControls())
+    {
+        Panel(X-435*S,Y-235*S,870*S,470*S,Ink,Blue);
+        Text(TEXT("CONTROL REFERENCE"),X,Y-218*S,White,1.55f*S,true);
+        Text(TEXT("F1  CLOSE  /  Keyboard grip is active in both input modes"),X,Y-185*S,Mint,.88f*S,true);
+        const TCHAR* LeftKeys[]={TEXT("W A S D"),TEXT("Q / E"),TEXT("SHIFT"),TEXT("G"),TEXT("P"),TEXT("1-6 / [ ]"),TEXT("H")};
+        const TCHAR* LeftInfo[]={TEXT("Move chassis"),TEXT("Rotate chassis"),TEXT("Boost movement"),TEXT("Open / close grip"),
+            TEXT("Spawn training cell"),TEXT("Select / jog joint (keyboard)"),TEXT("Home arm (keyboard)")};
+        const TCHAR* RightKeys[]={TEXT("V / M"),TEXT("TAB"),TEXT("F / SHIFT+F"),TEXT("SHIFT+U"),TEXT("B / N / U"),TEXT("ENTER / T"),TEXT("F1")};
+        const TCHAR* RightInfo[]={TEXT("Camera / field view"),TEXT("Select team"),TEXT("Technology core / level"),TEXT("Next core step"),
+            TEXT("Armor / outpost / release"),TEXT("Start / reset"),TEXT("Toggle this page")};
+        for (int i=0;i<7;++i)
+        {
+            const float Row=Y-140*S+i*48*S;
+            DrawRect(FLinearColor(.12,.22,.32,.85),X-405*S,Row,126*S,33*S);
+            DrawRect(FLinearColor(.12,.22,.32,.85),X+12*S,Row,139*S,33*S);
+            Text(LeftKeys[i],X-342*S,Row+7*S,Mint,.83f*S,true);
+            Text(LeftInfo[i],X-264*S,Row+7*S,White,.90f*S);
+            Text(RightKeys[i],X+81*S,Row+7*S,Mint,.83f*S,true);
+            Text(RightInfo[i],X+163*S,Row+7*S,White,.90f*S);
+        }
+        return;
+    }
+    const int Left = State->SecondsLeft;
+    const bool bStarted = State->bRunning;
+    const int Flags=State->Station;
+    const int Team=Flags&2?1:0;
+    const float Sign=Team?-1.f:1.f;
+    const FVector A=P->Base->GetActorLocation();
+    Panel(X-169*S,12*S,338*S,46*S,Ink,Team?Red:Blue);
+    Text(Team?TEXT("RED"):TEXT("BLUE"),X-151*S,26*S,Team?Red:Blue,1.f*S);
+    Text(!P->bConnected ? TEXT("OFFLINE") : FString::Printf(TEXT("%02d:%02d"),Left/60,Left%60),
+        X,21*S,White,1.32f*S,true);
+    Text(FString::Printf(TEXT("CELLS  %d/6"),(Flags>>6)&7),X+76*S,27*S,Gold,.83f*S);
+    const TCHAR* Modes[]={TEXT("STEREO L"),TEXT("CHASE"),TEXT("STEREO R"),TEXT("OBSERVER"),
+        TEXT("BASE"),TEXT("RUNE"),TEXT("OUTPOST"),TEXT("RESOURCE"),TEXT("CORE"),TEXT("CELL SOCKET")};
+    const float L=23*S,Top=H-115*S;
+    Panel(L,Top,245*S,92*S,Ink,Mint);
+    Text(FString::Printf(TEXT("%s   /   %.2f m/s%s"),Modes[P->ViewIndex],P->Speed,
+         P->IsSprinting()?TEXT("  FAST"):TEXT("")),L+12*S,Top+11*S,White,.88f*S);
+    Text(FString::Printf(TEXT("J%d   %+.1f deg     %s"),P->GetJoint(),State->JointAngle[P->GetJoint()-1],
+        Flags&1024?TEXT("OPEN"):TEXT("CLOSED")),L+12*S,Top+37*S,Dim,.85f*S);
+    Text(FString::Printf(TEXT("CORE L%d  %d%%   %s"),(Flags>>14)&3,State->Progress,
+         Flags&2048?TEXT("BASE OPENING"):Flags&4?TEXT("BASE OPEN"):TEXT("BASE CLOSED")),
+         L+12*S,Top+62*S,Gold,.77f*S);
+    if (Flags&8192)
+    {
+        Panel(X-93*S,64*S,186*S,27*S,Ink,Flags&4096?Mint:Red);
+        Text(Flags&4096?TEXT("FEETECH  LIVE"):TEXT("FEETECH  HOLD"),X,69*S,
+             Flags&4096?Mint:Red,.84f*S,true);
+    }
+    Panel(X-250*S,H-88*S,500*S,65*S,Ink,Team?Red:Blue);
+    Text(TEXT("G GRIP   P CELL   V CAMERA   M FIELD   F CORE   SHIFT FAST   F1 KEYS"),X,H-79*S,White,.76f*S,true);
+    FString Info = FString::Printf(TEXT("%s   /   %s   /   %s"),!bStarted?TEXT("ENTER  START"):Left?TEXT("T  RESET"):TEXT("FINISHED"),
+          Flags&8?TEXT("OUTPOST STOPPED"):TEXT("N  STOP POST"),Flags&32?TEXT("RUNE ACTIVE"):Flags&512?TEXT("SPACE  BIG RUNE"):TEXT("SMALL RUNE"));
+    if (P->ViewIndex==8)
+    {
+        const int Level=(Flags>>14)&3;
+        const int Phase=State->CorePhase;
+        const int Limit=Level==3?3:Level==2?1:0;
+        const TCHAR* Stage=Phase>Limit?TEXT("RECOVER"):Phase==3?TEXT("Q  +30 DEG"):
+            Phase==2?TEXT("P  90 DEG"):Phase==1?TEXT("LIFT 150 MM"):TEXT("INSERT 100 MM");
+        Info=FString::Printf(TEXT("SHIFT+F  LEVEL   /   SHIFT+U  STEP   /   %s"),Stage);
+    }
+    if (P->ViewIndex<4 && (State->TrainingCellState&1))
+    {
+        Info=State->TrainingCellState&2?TEXT("TRAINING CELL HELD   /   OPEN GRIP TO RELEASE"):TEXT("TRAINING CELL RELEASED   /   P  RESPAWN");
+    }
+    Text(Info,X,H-54*S,Mint,.81f*S,true);
+    const float MW=224*S,MH=128*S, MX=W-MW-24*S, MY=H-MH-24*S;
+    Panel(MX,MY,MW,MH,Ink,Blue);
+    if (MapTexture) DrawTexture(MapTexture,MX,MY+2,MW,MH-2,0,0,1,1,FLinearColor(1,1,1,.92));
+    for (int i=1;i<7;++i) DrawRect(FLinearColor(.3,.55,.7,.18),MX+i*MW/7,MY,1,MH);
+    for (int i=1;i<4;++i) DrawRect(FLinearColor(.3,.55,.7,.18),MX,MY+i*MH/4,MW,1);
+    auto Mark=[&](FVector Pt, FLinearColor C, float Size)
+    {
+        DrawRect(C,MX+MW*(.5+Pt.X/2800)-Size*S/2,MY+MH*(.5+Pt.Y/1600)-Size*S/2,Size*S,Size*S);
+    };
+    const FVector B=P->Rival.IsValid()?P->Rival->GetActorLocation():FVector::ZeroVector;
+    Mark(FVector(1162*Sign,0,0),Gold,6);
+    Mark(FVector(310*Sign,-389*Sign,0),Gold,5);
+    Mark(FVector::ZeroVector,Mint,6);
+    Mark(FVector(1320*Sign,-655*Sign,0),Gold,6);
+    const FVector Forward = P->Base->GetActorForwardVector();
+    const float AX = MX+MW*(.5+A.X/2800), AY = MY+MH*(.5+A.Y/1600);
+    DrawLine(AX,AY,AX+Forward.X*13*S,AY+Forward.Y*13*S,White,2*S);
+    Mark(A,White,10);
+    Mark(A,Red,8);
+    if (P->Rival.IsValid()) { Mark(B,White,10); Mark(B,Blue,8); }
+    if (P->ViewIndex<3)
+    {
+        DrawRect(Mint,X-1,Y-1,3,3);
+        for (int i=-1;i<=1;i+=2)
+        {
+            DrawRect(Mint,X+i*17*S-5*S,Y,10*S,1.6f*S);
+            DrawRect(Mint,X,Y+i*17*S-5*S,1.6f*S,10*S);
+        }
+    }
+}

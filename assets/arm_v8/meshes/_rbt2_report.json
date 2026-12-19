@@ -1,0 +1,134 @@
+[
+  {
+    "name": "Link_1",
+    "tris": 26541,
+    "verts": 11038,
+    "normals": false,
+    "size_m": [
+      0.1325,
+      0.1614,
+      0.1778
+    ],
+    "file_kb": 1296.0
+  },
+  {
+    "name": "Link_2",
+    "tris": 11178,
+    "verts": 4795,
+    "normals": false,
+    "size_m": [
+      0.06,
+      0.0817,
+      0.3568
+    ],
+    "file_kb": 545.9
+  },
+  {
+    "name": "Link_3",
+    "tris": 34516,
+    "verts": 14189,
+    "normals": false,
+    "size_m": [
+      0.1517,
+      0.1647,
+      0.2116
+    ],
+    "file_kb": 1685.4
+  },
+  {
+    "name": "Link_4",
+    "tris": 7900,
+    "verts": 3461,
+    "normals": false,
+    "size_m": [
+      0.0752,
+      0.0732,
+      0.144
+    ],
+    "file_kb": 385.8
+  },
+  {
+    "name": "Link_5",
+    "tris": 7686,
+    "verts": 2760,
+    "normals": false,
+    "size_m": [
+      0.079,
+      0.069,
+      0.06
+    ],
+    "file_kb": 375.4
+  },
+  {
+    "name": "Link_6",
+    "tris": 5034,
+    "verts": 2192,
+    "normals": false,
+    "size_m": [
+      0.23,
+      0.09,
+      0.069
+    ],
+    "file_kb": 245.9
+  },
+  {
+    "name": "Link_gripper_down",
+    "tris": 4310,
+    "verts": 1795,
+    "normals": false,
+    "size_m": [
+      0.0999,
+      0.1091,
+      0.0451
+    ],
+    "file_kb": 210.5
+  },
+  {
+    "name": "Link_gripper_up",
+    "tris": 4452,
+    "verts": 1820,
+    "normals": false,
+    "size_m": [
+      0.1091,
+      0.0451,
+      0.0991
+    ],
+    "file_kb": 217.5
+  },
+  {
+    "name": "Link_store_left",
+    "tris": 2966,
+    "verts": 1337,
+    "normals": false,
+    "size_m": [
+      0.2235,
+      0.2138,
+      0.1414
+    ],
+    "file_kb": 144.9
+  },
+  {
+    "name": "Link_store_right",
+    "tris": 2984,
+    "verts": 1348,
+    "normals": false,
+    "size_m": [
+      0.2235,
+      0.2138,
+      0.1414
+    ],
+    "file_kb": 145.8
+  },
+  {
+    "name": "base_link",
+    "tris": 117932,
+    "verts": 49650,
+    "normals": false,
+    "size_m": [
+      0.6253,
+      0.1557,
+      0.581
+    ],
+    "file_kb": 5758.5
+  }
+]

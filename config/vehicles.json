@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "default": "engineer_v27",
+  "vehicles": [
+    {
+      "id": "engineer_v27",
+      "name": "重装工程车 V27",
+      "description": "麦克纳姆全向底盘 / 六轴机械臂 / 平行夹爪 / 双目相机",
+      "mjcf": "assets/arm_v8/arm_v8_arena.xml",
+      "layout": "arm_v8",
+      "roles": ["player", "opponent"]
+    }
+  ]
+}

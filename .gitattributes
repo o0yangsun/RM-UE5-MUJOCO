@@ -1,0 +1,10 @@
+* text=auto
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.uasset binary
+*.umap binary
+*.msh binary
+*.stl binary
+*.STL binary
+*.glb binary
+*.png binary

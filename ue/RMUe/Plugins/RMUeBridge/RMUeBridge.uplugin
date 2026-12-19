@@ -1,0 +1,20 @@
+{
+  "FileVersion": 3,
+  "Version": 1,
+  "VersionName": "0.1.0",
+  "FriendlyName": "RMUE Bridge",
+  "Description": "Receives MuJoCo body poses (RMUE v1) over UDP and drives scene actors.",
+  "Category": "Simulation",
+  "CreatedBy": "RM project",
+  "CanContainContent": false,
+  "IsBetaVersion": true,
+  "Installed": false,
+  "Plugins": [{"Name":"ProceduralMeshComponent","Enabled":true}],
+  "Modules": [
+    {
+      "Name": "RMUeBridge",
+      "Type": "Runtime",
+      "LoadingPhase": "Default"
+    }
+  ]
+}

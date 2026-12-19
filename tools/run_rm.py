@@ -1,0 +1,118 @@
+"""Launch the RMUC field simulation and stop its publisher when UE closes."""
+import argparse
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from project_env import ROOT,PROJECT,resolve_ue
+
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--trial",action="store_true",help="run an instrumented UE session and exit")
+    parser.add_argument("--fast",action="store_true",help="use direct lighting, lighter shadows and 72 percent render scale")
+    parser.add_argument("--profile",action="store_true",help="show UE CPU and GPU timings in the game window")
+    parser.add_argument("--controller", action="store_true", help="read the calibrated Feetech controller")
+    parser.add_argument("--controller-config",type=Path,default=ROOT/"bridge/controller.json")
+    parser.add_argument("--ue",type=Path)
+    parser.add_argument("--player-vehicle",default="engineer_v27")
+    parser.add_argument("--opponent-vehicle",default="engineer_v27")
+    parser.add_argument("--opponent-mode",choices=("patrol","stationary"),default="patrol")
+    parser.add_argument("--camera",choices=("stereo","chase"),default="stereo")
+    parser.add_argument("--skip-intro",action="store_true")
+    args = parser.parse_args()
+    UE=resolve_ue(args.ue)
+    if args.controller and not args.controller_config.is_file():
+        parser.error("Controller calibration missing. Copy bridge/controller.example.json or calibrate with bridge/feetech_input.py.")
+    field=ROOT/"ue/RMUe/Content/RMTraining/field25.bin"
+    if not field.is_file():
+        subprocess.run([sys.executable,"-B",ROOT/"tools/bake_field.py"],cwd=ROOT,check=True)
+    settings = ("r.ScreenPercentage 72,r.ShadowQuality 2,r.DynamicGlobalIlluminationMethod 0,"
+                "r.ReflectionMethod 0,r.SSR.Quality 0,r.Shadow.Virtual.Enable 0" if args.fast
+                else "r.ScreenPercentage 80,r.ShadowQuality 3")
+    if args.profile:
+        settings += ",stat unit"
+    for path in [UE, PROJECT]:
+        if not path.is_file():
+            raise FileNotFoundError(path)
+    for port in (45100, 45101):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            try:
+                probe.bind(("0.0.0.0", port))
+            except OSError as exc:
+                print(f"UDP {port} unavailable. Check existing RMUE.Host / mj_publisher. {exc}")
+                return 1
+
+    env = os.environ.copy()
+    if Path("D:/UE/DDC").is_dir():
+        env.setdefault("UE-LocalDataCachePath","D:/UE/DDC")
+        env.setdefault("UE-SharedDataCachePath","D:/UE/DDC/Shared")
+    with tempfile.TemporaryDirectory(prefix="rmue-") as work:
+        ready = Path(work) / "bodies.json"
+        pub = subprocess.Popen([
+            sys.executable, "-B", "-X", "utf8", "-u", ROOT / "bridge/mj_publisher.py",
+            "--practice",
+            "--hz", "125", "--control-port", "45101", "--manifest", ready,
+            "--player-vehicle",args.player_vehicle,"--opponent-vehicle",args.opponent_vehicle,
+            "--opponent-mode",args.opponent_mode,
+            *(["--controller-config",args.controller_config] if args.controller else []),
+        ], cwd=work)
+        try:
+            deadline = time.monotonic() + 120
+            while not ready.exists():
+                if pub.poll() is not None:
+                    return pub.returncode or 1
+                if time.monotonic() > deadline:
+                    raise TimeoutError("MuJoCo did not load the arena within 120 seconds")
+                time.sleep(0.1)
+            print("WASD move, Shift boost, Q/E rotate, V stereo/chase/observer, M field, Tab side, B armor, F core, Shift+F level, Shift+U core step, U release, P training cell, Enter start, T reset. Close game to stop.")
+            if args.controller:
+                print("Feetech control: six arm axes; G opens/closes gripper. J7 is read only.")
+            else:
+                print("Keyboard arm: 1-6 select, [ ] adjust, G grip, H home.")
+            game = subprocess.Popen([
+                UE, PROJECT, "/Game/Maps/Arena", "-game", "-RMTraining", "-windowed", "-ResX=1280", "-ResY=720",
+                *(["-RMTrial"] if args.trial else []),
+                *([] if args.skip_intro else ["-RMIntro"]),
+                *(["-RMChase"] if args.camera=="chase" else []),
+                "-ExecCmds=t.MaxFPS 60,r.VSync 0," + settings + ",r.GenerateMeshDistanceFields,r.ReflectionMethod",
+            ], cwd=ROOT, env=env)
+            stop_trial = time.monotonic() + 180
+            while game.poll() is None:
+                if args.trial and time.monotonic()>stop_trial:
+                    game.terminate()
+                    game.wait()
+                    raise TimeoutError("Trial did not exit in 180 seconds")
+                if pub.poll() is not None:
+                    print("Publisher stopped. Close the game before restarting.")
+                    return pub.returncode or 1
+                time.sleep(0.5)
+            if args.trial and game.returncode == 0:
+                log = (PROJECT.parent / "Saved/Logs/RMUe.log").read_text(encoding="utf-8",errors="replace")
+                checks = ("field groups=33", "field Open flags=", "field Taken flags=",
+                          "field Extended flags=", "arm=100 bodies=62", "field RedBase flags=",
+                          "field Lift2 flags=", "field Lift flags=", "field Flip flags=", "field Rotate flags=",
+                          "field GripCell flags=", "field DropCell flags=", "300 frames p50=")
+                if not args.skip_intro:
+                    checks+=("intro completed",)
+                if any(x not in log for x in checks) or "Failed to compile Material /Game/RMTraining" in log:
+                    raise RuntimeError("UE trial failed. Inspect ue/RMUe/Saved/Logs/RMUe.log")
+                lines=log.splitlines()
+                if not (any("field GripCell " in s and "training=3" in s for s in lines)
+                        and any("field DropCell " in s and "training=1" in s for s in lines)):
+                    raise RuntimeError("UE trial did not observe both training grasp and release")
+                print("PASS UE RMUC field, 62 bodies, corrected core and reusable training cell")
+            return game.returncode
+        finally:
+            if pub.poll() is None:
+                pub.terminate()
+                pub.wait()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

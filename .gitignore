@@ -1,0 +1,56 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+*.pyc
+*.pyo
+*.log
+tmp/
+MUJOCO_LOG.TXT
+bridge/controller.json
+bridge/last_frame.json
+bridge/ue/
+
+# 运行产物
+verify/results/*.json
+verify/results/*.log
+verify/results/practice_v*.xml
+verify/backups/
+bridge/truth.json
+bridge/bodies.json
+
+# 大件：GLB 可由 tools/export_scene.py 重新生成（66 MB）
+# 若要用 git 管理，建议 git lfs track "export/*.glb"
+export/*.glb
+export/
+ue/RMUe/Content/RMTraining/field25.bin
+ue/RMUe/Content/Developers/
+ue/RMUe/Content/Collections/
+ue/RMUe/Config/*.bak*
+docs/[0-9][0-9]_*.md
+docs/images/
+verify/results/
+assets/so101/
+assets/arm_v8/glb/
+assets/arm_v8/arm_v8_omni*.xml
+assets/arm_v8/arm_v8_sim.xml
+
+# UE 生成的目录（编译后出现，按秒增长，绝不入库）
+ue/RMUe/Binaries/
+ue/RMUe/Intermediate/
+ue/RMUe/Saved/
+ue/RMUe/DerivedDataCache/
+ue/RMUe/.vs/
+ue/RMUe/Plugins/RMUeBridge/Binaries/
+ue/RMUe/Plugins/RMUeBridge/Intermediate/
+ue/*/Binaries/
+ue/*/Intermediate/
+**/*.pdb
+*.sln
+*.VC.db
+*.opensdf
+*.sdf
+**/.DS_Store
+**/Thumbs.db
+**/desktop.ini

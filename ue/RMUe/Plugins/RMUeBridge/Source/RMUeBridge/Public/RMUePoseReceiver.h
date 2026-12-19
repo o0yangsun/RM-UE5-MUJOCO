@@ -1,0 +1,116 @@
+// RMUE v1 pose receiver for Unreal Engine 5.
+//
+// Drop this component on any actor, set Port to match bridge/mj_publisher.py,
+// then tag the actors that should be driven with "RMUE:<body_id>".
+// The wire format and FRMUeBodyPose live in RMUeWire.h.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Common/UdpSocketReceiver.h" // FArrayReaderPtr + the OnDataReceived delegate
+#include "Components/ActorComponent.h"
+#include "HAL/CriticalSection.h"
+#include "RMUeWire.h"
+#include "RMUePoseReceiver.generated.h"
+
+class FSocket;
+class FUdpSocketReceiver;
+struct FIPv4Endpoint;
+
+UCLASS(ClassGroup = (RMUE), meta = (BlueprintSpawnableComponent))
+class RMUEBRIDGE_API URMUePoseReceiver : public UActorComponent
+{
+    GENERATED_BODY()
+
+public:
+    URMUePoseReceiver();
+
+    /** UDP port the MuJoCo publisher targets. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RMUE")
+    int32 Port = 45100;
+
+    /** Bind address; 0.0.0.0 accepts any interface. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RMUE")
+    FString BindAddress = TEXT("0.0.0.0");
+
+    /** Apply the newest frame every tick. Disable to inspect raw packets only. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RMUE")
+    bool bApplyToActors = true;
+
+    /** Skip interpolation if the newest frame is older than this. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RMUE")
+    float StaleAfterSeconds = 1.0f;
+
+    UFUNCTION(BlueprintCallable, Category = "RMUE")
+    void StartReceiver();
+
+    UFUNCTION(BlueprintCallable, Category = "RMUE")
+    void StopReceiver();
+
+    /** Bind every actor tagged "RMUE:<body_id>" in the current world. Called from BeginPlay. */
+    UFUNCTION(BlueprintCallable, Category = "RMUE")
+    void BindTaggedActors();
+
+    /** Bind against an explicit world (editor world / PIE world). */
+    UFUNCTION(BlueprintCallable, Category = "RMUE")
+    void BindTaggedActorsInWorld(UWorld* World);
+
+    /** World the actors are currently bound in (nullptr before first bind). */
+    UWorld* GetBoundWorld() const { return BoundWorld.Get(); }
+
+    /** Push the newest frame onto the bound actors. Called from TickComponent every frame;
+     *  exposed so headless tests can drive it without relying on editor-world ticking. */
+    UFUNCTION(BlueprintCallable, Category = "RMUE")
+    void ApplyLatestNow();
+
+    UFUNCTION(BlueprintPure, Category = "RMUE")
+    int32 GetBodiesPerFrame() const { return LastBodiesPerFrame; }
+
+    UFUNCTION(BlueprintPure, Category = "RMUE")
+    int32 GetLostFrameCount() const { return LostFrames; }
+
+    /** Latest pose for a body id, if one has arrived. */
+    UFUNCTION(BlueprintPure, Category = "RMUE")
+    bool TryGetPose(int32 BodyId, FRMUeBodyPose& OutPose) const;
+
+    double SimSeconds = 0.;
+    // Game-thread snapshot of the optional training fields.
+    int32 Points[2] = {0, 0};
+    int32 SecondsLeft = 420;
+    bool bRunning = false;
+    uint16 Station = 0;
+    int32 Progress = 0;
+    int32 CorePhase = 0;
+    uint16 TrainingCellState = 0;
+    float JointAngle[6] = {};
+
+    double FrameAge = 1e6;
+
+protected:
+    virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+    virtual void TickComponent(float DeltaTime, ELevelTick TickType,
+                               FActorComponentTickFunction* ThisTickFunction) override;
+
+private:
+    void HandleDatagram(const FArrayReaderPtr& Reader, const FIPv4Endpoint& Endpoint);
+
+    FSocket* Socket = nullptr;
+    FUdpSocketReceiver* Receiver = nullptr;
+
+    mutable FCriticalSection FrameLock;
+    TMap<int32, FRMUeBodyPose> Latest;
+    TMap<int32, FRMUeBodyPose> Previous;
+    double PreviousSim = 0., LatestSim = 0.;
+    uint32 LatestSeq = 0;
+    uint32 LastSeq = 0;
+    double LatestArrivalSeconds = 0.0;
+    int32 LostFrames = 0;
+    int32 LastBodiesPerFrame = 0;
+
+    bool bInitialized = false;
+    double LastApplyLogSeconds = 0.0;
+    TMap<uint32, TMap<uint8, TArray<FRMUeBodyPose>>> Partial;
+    TMap<int32, TWeakObjectPtr<AActor>> BoundActors;
+    TWeakObjectPtr<UWorld> BoundWorld;
+};

@@ -1,0 +1,7 @@
+{
+  "port": "COM3",
+  "baud": 1000000,
+  "zero_ticks": null,
+  "directions": [-1, -1, 1, -1, 1, -1, 1],
+  "grip_span_ticks": 1470
+}

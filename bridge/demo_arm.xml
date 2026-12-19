@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Minimal 6-DOF arm + 2-finger gripper, used to exercise the pose bridge.
+     Welded base fuses into the arena; the 8 articulated bodies stay dynamic. -->
+<mujoco model="demo_arm">
+  <compiler angle="radian" autolimits="true"/>
+  <option timestep="0.002" gravity="0 0 -9.81" integrator="implicitfast"/>
+
+  <worldbody>
+    <body name="base" pos="0 0 0">
+      <geom name="base_plate" type="cylinder" size="0.09 0.03" rgba="0.25 0.26 0.30 1"/>
+      <body name="shoulder" pos="0 0 0.06">
+        <joint name="j1" type="hinge" axis="0 0 1" range="-2.0 2.0" damping="1.0"/>
+        <geom name="shoulder_link" type="capsule" fromto="0 0 0 0 0 0.10" size="0.028" rgba="0.92 0.55 0.20 1"/>
+        <body name="upper" pos="0 0 0.10">
+          <joint name="j2" type="hinge" axis="0 1 0" range="-1.8 1.8" damping="1.0"/>
+          <geom name="upper_link" type="capsule" fromto="0 0 0 0.18 0 0" size="0.026" rgba="0.92 0.62 0.28 1"/>
+          <body name="forearm" pos="0.18 0 0">
+            <joint name="j3" type="hinge" axis="0 1 0" range="-2.2 2.2" damping="1.0"/>
+            <geom name="forearm_link" type="capsule" fromto="0 0 0 0.16 0 0" size="0.024" rgba="0.90 0.70 0.35 1"/>
+            <body name="wrist_roll" pos="0.16 0 0">
+              <joint name="j4" type="hinge" axis="1 0 0" range="-3.0 3.0" damping="0.6"/>
+              <geom name="wrist_link" type="capsule" fromto="0 0 0 0.06 0 0" size="0.022" rgba="0.86 0.76 0.45 1"/>
+              <body name="wrist_pitch" pos="0.06 0 0">
+                <joint name="j5" type="hinge" axis="0 1 0" range="-1.6 1.6" damping="0.6"/>
+                <geom name="wrist_pitch_link" type="capsule" fromto="0 0 0 0.05 0 0" size="0.020" rgba="0.80 0.80 0.52 1"/>
+                <body name="wrist_yaw" pos="0.05 0 0">
+                  <joint name="j6" type="hinge" axis="0 0 1" range="-2.8 2.8" damping="0.4"/>
+                  <geom name="wrist_yaw_link" type="capsule" fromto="0 0 0 0.04 0 0" size="0.018" rgba="0.74 0.82 0.58 1"/>
+                  <body name="palm" pos="0.04 0 0">
+                    <geom name="palm_block" type="box" size="0.02 0.04 0.012" rgba="0.22 0.24 0.28 1"/>
+                    <body name="finger_l" pos="0.02 -0.025 0">
+                      <joint name="grip_l" type="slide" axis="0 1 0" range="0 0.03" damping="2.0"/>
+                      <geom name="finger_l_geom" type="box" size="0.018 0.006 0.010" rgba="0.55 0.58 0.62 1"/>
+                    </body>
+                    <body name="finger_r" pos="0.02 0.025 0">
+                      <joint name="grip_r" type="slide" axis="0 1 0" range="-0.03 0" damping="2.0"/>
+                      <geom name="finger_r_geom" type="box" size="0.018 0.006 0.010" rgba="0.55 0.58 0.62 1"/>
+                    </body>
+                  </body>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+
+  <actuator>
+    <position name="a1" joint="j1" kp="40" ctrlrange="-2.0 2.0"/>
+    <position name="a2" joint="j2" kp="40" ctrlrange="-1.8 1.8"/>
+    <position name="a3" joint="j3" kp="30" ctrlrange="-2.2 2.2"/>
+    <position name="a4" joint="j4" kp="15" ctrlrange="-3.0 3.0"/>
+    <position name="a5" joint="j5" kp="10" ctrlrange="-1.6 1.6"/>
+    <position name="a6" joint="j6" kp="8" ctrlrange="-2.8 2.8"/>
+    <position name="g1" joint="grip_l" kp="20" ctrlrange="0 0.03"/>
+    <position name="g2" joint="grip_r" kp="20" ctrlrange="-0.03 0"/>
+  </actuator>
+</mujoco>
