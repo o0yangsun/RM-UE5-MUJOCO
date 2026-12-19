@@ -263,8 +263,11 @@ void URMUePoseReceiver::ApplyLatestNow()
             {
                 if (const FRMUeBodyPose* P = Previous.Find(Pair.Key))
                 {
-                    Pair.Value.Position = FMath::Lerp(P->Position, Pair.Value.Position, Alpha);
-                    Pair.Value.Rotation = FQuat::Slerp(P->Rotation, Pair.Value.Rotation, Alpha);
+                    if ((P->Flags&1)==(Pair.Value.Flags&1))
+                    {
+                        Pair.Value.Position = FMath::Lerp(P->Position, Pair.Value.Position, Alpha);
+                        Pair.Value.Rotation = FQuat::Slerp(P->Rotation, Pair.Value.Rotation, Alpha);
+                    }
                 }
             }
         }
@@ -316,7 +319,7 @@ void URMUePoseReceiver::ApplyLatestNow()
         // Keep the designer's scale: a two-argument FTransform has scale (1,1,1)
         // and would silently resize every driven actor.
         const FTransform Target(Pose->Rotation, Pose->Position, Actor->GetActorScale3D());
-        if (Pair.Key==74 || (Pair.Key>=58 && Pair.Key<70)) Actor->SetActorHiddenInGame((Pose->Flags&1)==0);
+        if (Pair.Key==74 || (Pair.Key>=58 && Pair.Key<70) || (Pair.Key>=75 && Pair.Key<87)) Actor->SetActorHiddenInGame((Pose->Flags&1)==0);
         Actor->SetActorTransform(Target, false, nullptr, ETeleportType::TeleportPhysics);
     }
 

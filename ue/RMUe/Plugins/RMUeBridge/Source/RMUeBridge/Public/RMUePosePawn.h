@@ -24,7 +24,8 @@ public:
     float ArmLength = 245;
     bool bConnected = false;
     double SimulationTime = 0;
-    int32 GetJoint() const { return SelectedJoint; }
+    int32 GetJoint() const { return bHeavyVehicle ? FMath::Min(SelectedJoint,2) : SelectedJoint; }
+    bool IsHeavyVehicle() const { return bHeavyVehicle; }
     bool IsGripOpen() const { return (Keys & 64) != 0; }
     bool IsSprinting() const { return (Keys & 32768) != 0; }
     bool IsIntroPlaying() const { return bIntroEnabled && IntroElapsed<IntroDuration; }
@@ -82,6 +83,7 @@ private:
     void ToggleControls() { bShowControls=!bShowControls; }
     void SpawnTrainingCell() { PressedSinceSend |= 65536; }
     void ConfirmAssembly() { PressedSinceSend |= 131072; }
+    void FireHeavy() { if (bHeavyVehicle) PressedSinceSend |= 262144; }
     void Home();
     void RunTrial();
     bool bHoming = false;
@@ -112,6 +114,7 @@ private:
     FString LastAddress;
     int32 LastPort = -1;
     bool bTrial = false;
+    bool bHeavyVehicle = false;
     bool bIntroEnabled = false;
     bool bIntroCaptured = false;
     bool bShowControls = false;

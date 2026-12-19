@@ -8,6 +8,8 @@ import sys
 import tempfile
 import time
 from project_env import ROOT,PROJECT,resolve_ue
+sys.path.insert(0,str(ROOT/"bridge"))
+from vehicle_profiles import resolve_vehicle
 
 
 
@@ -25,12 +27,20 @@ def main():
     parser.add_argument("--camera",choices=("stereo","chase"),default="stereo")
     parser.add_argument("--skip-intro",action="store_true")
     args = parser.parse_args()
+    player,_=resolve_vehicle(args.player_vehicle,"player")
+    rival,_=resolve_vehicle(args.opponent_vehicle,"opponent")
+    heavy=player["layout"]=="heavy_42mm"
+    rival_heavy=rival["layout"]=="heavy_42mm"
+    if heavy and args.controller:
+        parser.error("The heavy vehicle uses keyboard/mouse aiming; select the engineering robot for the Feetech arm controller.")
     UE=resolve_ue(args.ue)
     if args.controller and not args.controller_config.is_file():
         parser.error("Controller calibration missing. Copy bridge/controller.example.json or calibrate with bridge/feetech_input.py.")
     field=ROOT/"ue/RMUe/Content/RMTraining/field25.bin"
     if not field.is_file():
         subprocess.run([sys.executable,"-B",ROOT/"tools/bake_field.py"],cwd=ROOT,check=True)
+    if (heavy or rival_heavy) and not (field.parent/"heavy_vehicle.bin").is_file():
+        subprocess.run([sys.executable,"-B",ROOT/"tools/bake_heavy.py"],cwd=ROOT,check=True)
     settings = ("r.ScreenPercentage 72,r.ShadowQuality 2,r.DynamicGlobalIlluminationMethod 0,"
                 "r.ReflectionMethod 0,r.SSR.Quality 0,r.Shadow.Virtual.Enable 0" if args.fast
                 else "r.ScreenPercentage 80,r.ShadowQuality 3")
@@ -71,7 +81,9 @@ def main():
                     raise TimeoutError("MuJoCo did not load the arena within 120 seconds")
                 time.sleep(0.1)
             print("WASD move, Shift boost, Q/E rotate, V stereo/chase/observer, M field, Tab side, B armor, F core, Shift+F level, C confirm assembly, Shift+U preview, U release, P training cell, Enter start, T reset. Close game to stop.")
-            if args.controller:
+            if heavy:
+                print("Heavy vehicle: hold RMB and move mouse to aim; LMB fire 42 mm; 1/2 + brackets adjust turret; H center turret.")
+            elif args.controller:
                 print("Feetech control: six arm axes; G opens/closes gripper. J7 is read only.")
             else:
                 print("Keyboard arm: 1-6 select, [ ] adjust, G grip, H home.")
@@ -80,6 +92,8 @@ def main():
                 *(["-RMTrial"] if args.trial else []),
                 *([] if args.skip_intro else ["-RMIntro"]),
                 *(["-RMChase"] if args.camera=="chase" else []),
+                *(["-RMPlayerHeavy"] if heavy else []),
+                *(["-RMOpponentHeavy"] if rival_heavy else []),
                 "-ExecCmds=t.MaxFPS 60,r.VSync 0," + settings + ",r.GenerateMeshDistanceFields,r.ReflectionMethod",
             ], cwd=ROOT, env=env)
             stop_trial = time.monotonic() + 180
@@ -94,8 +108,16 @@ def main():
                 time.sleep(0.5)
             if args.trial and game.returncode == 0:
                 log = (PROJECT.parent / "Saved/Logs/RMUe.log").read_text(encoding="utf-8",errors="replace")
+                if heavy:
+                    if "heavy groups=7 offset=0" not in log or "heavy trial shot=" not in log:
+                        raise RuntimeError("Heavy vehicle UE trial did not validate its model and firing")
+                    if rival_heavy and "heavy groups=7 offset=21" not in log:
+                        raise RuntimeError("Heavy opponent model was not loaded")
+                    print("PASS UE heavy vehicle model, turret and 42 mm projectile")
+                    return 0
+                expected=54 if rival_heavy else 62
                 checks = ("field groups=33", "field Open flags=", "field Taken flags=",
-                          "field Extended flags=", "arm=100 bodies=62", "field RedBase flags=",
+                          "field Extended flags=", f"arm=100 bodies={expected}", "field RedBase flags=",
                           "field Lift2 flags=", "field Lift flags=", "field Flip flags=", "field Rotate flags=",
                           "field GripCell flags=", "field DropCell flags=", "300 frames p50=")
                 if not args.skip_intro:
@@ -106,7 +128,7 @@ def main():
                 if not (any("field GripCell " in s and "training=3" in s for s in lines)
                         and any("field DropCell " in s and "training=1" in s for s in lines)):
                     raise RuntimeError("UE trial did not observe both training grasp and release")
-                print("PASS UE RMUC field, 62 bodies, corrected core and reusable training cell")
+                print(f"PASS UE RMUC field, {expected} bodies, corrected core and reusable training cell")
             return game.returncode
         finally:
             if pub.poll() is None:

@@ -17,7 +17,7 @@ def load_profiles():
 def resolve_vehicle(identifier=None,role="player"):
     default,profiles=load_profiles()
     profile=profiles[identifier or default]
-    if role not in profile["roles"] or profile["layout"]!="arm_v8":
+    if role not in profile["roles"] or profile["layout"] not in ("arm_v8","heavy_42mm"):
         raise ValueError(f"Vehicle {profile['id']} does not have a supported {role} physics adapter")
     path=(ROOT/profile["mjcf"]).resolve()
     if not path.is_relative_to(ROOT) or not path.is_file():

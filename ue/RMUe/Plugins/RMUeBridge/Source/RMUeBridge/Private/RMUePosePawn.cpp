@@ -39,6 +39,7 @@ ARMUePosePawn::ARMUePosePawn()
 {
     PrimaryActorTick.bCanEverTick = true;
     bTrial = FParse::Param(FCommandLine::Get(),TEXT("RMTrial"));
+    bHeavyVehicle = FParse::Param(FCommandLine::Get(),TEXT("RMPlayerHeavy"));
     ViewIndex = FParse::Param(FCommandLine::Get(),TEXT("RMChase"))?1:0;
     bIntroEnabled = FParse::Param(FCommandLine::Get(),TEXT("RMIntro"));
 
@@ -52,6 +53,7 @@ ARMUePosePawn::ARMUePosePawn()
 
     // 收纳姿态（与源 HTML 关节面板一致）
     Joints = {0.0f, 1.0647f, 2.62f, 0.0f, 0.0f, -1.5708f};
+    if (bHeavyVehicle) Joints.Init(0.f,6);
 }
 
 void ARMUePosePawn::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -95,6 +97,7 @@ void ARMUePosePawn::SetupPlayerInputComponent(UInputComponent* PlayerInputCompon
     PlayerInputComponent->BindKey(EKeys::V, IE_Pressed, this, &ARMUePosePawn::CycleView);
     PlayerInputComponent->BindKey(EKeys::F1, IE_Pressed, this, &ARMUePosePawn::ToggleControls);
     PlayerInputComponent->BindKey(EKeys::G, IE_Pressed, this, &ARMUePosePawn::ToggleGrip);
+    if (bHeavyVehicle) PlayerInputComponent->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &ARMUePosePawn::FireHeavy);
     PlayerInputComponent->BindKey(EKeys::One, IE_Pressed, this, &ARMUePosePawn::J1);
     PlayerInputComponent->BindKey(EKeys::Two, IE_Pressed, this, &ARMUePosePawn::J2);
     PlayerInputComponent->BindKey(EKeys::Three, IE_Pressed, this, &ARMUePosePawn::J3);
@@ -147,16 +150,32 @@ void ARMUePosePawn::Tick(float DeltaSeconds)
     {
         const bool bShift=PC->IsInputKeyDown(EKeys::LeftShift) || PC->IsInputKeyDown(EKeys::RightShift);
         Keys = bShift ? Keys | 32768 : Keys & ~32768;
+        if (bHeavyVehicle)
+        {
+            Keys=PC->IsInputKeyDown(EKeys::LeftMouseButton)?Keys|262144:Keys&~262144;
+            if (PC->IsInputKeyDown(EKeys::RightMouseButton) && !bShowControls && !IsIntroPlaying())
+            {
+                float DX=0,DY=0;
+                PC->GetInputMouseDelta(DX,DY);
+                Joints[0]+=.004f*DX;
+                Joints[1]=FMath::Clamp(Joints[1]-.004f*DY,-.2617994f,.6108652f);
+                bHoming=false;
+            }
+        }
         if (PC->IsInputKeyDown(EKeys::RightBracket) || PC->IsInputKeyDown(EKeys::LeftBracket))
         {
             bHoming = false;
             const float Dir = PC->IsInputKeyDown(EKeys::RightBracket) ? 1.0f : -1.0f;
-            const int32 J = FMath::Clamp(SelectedJoint - 1, 0, kJointCount - 1);
+            const int32 J = FMath::Clamp(GetJoint() - 1, 0, kJointCount - 1);
             // HTML firmware bounds transformed to CAD joint coordinates.
             static constexpr float MinJ[] = {-2.4f,-1.052802449f,-.032006122f,-3.14f,-.69813f};
             static constexpr float MaxJ[] = {2.4f,1.097197551f,2.667993878f,3.14f,.69813f};
             Joints[J] += Dir * (bShift ? .15f : .9f) * FMath::Min(.08f,DeltaSeconds);
-            if (J<5) Joints[J] = FMath::Clamp(Joints[J],MinJ[J],MaxJ[J]);
+            if (bHeavyVehicle)
+            {
+                if (J==1) Joints[J]=FMath::Clamp(Joints[J],-.2617994f,.6108652f);
+            }
+            else if (J<5) Joints[J] = FMath::Clamp(Joints[J],MinJ[J],MaxJ[J]);
         }
     }
 
@@ -166,7 +185,8 @@ void ARMUePosePawn::Tick(float DeltaSeconds)
         bHoming = false;
         for (int i=0;i<6;++i)
         {
-            const float Target=i==5 ? Joints[i]+FMath::FindDeltaAngleRadians(Joints[i],Targets[i]) : Targets[i];
+            const float HomeTarget=bHeavyVehicle?0.f:Targets[i];
+            const float Target=((bHeavyVehicle&&i==0)||(!bHeavyVehicle&&i==5)) ? Joints[i]+FMath::FindDeltaAngleRadians(Joints[i],HomeTarget) : HomeTarget;
             Joints[i] = FMath::FInterpConstantTo(Joints[i], Target, DeltaSeconds, .8f);
             bHoming |= !FMath::IsNearlyEqual(Joints[i],Target);
         }
@@ -282,6 +302,39 @@ void ARMUePosePawn::RunTrial()
     if (!R || !bConnected) return;
     if (TrialStart<0) TrialStart=SimulationTime;
     const double Time=SimulationTime-TrialStart;
+    if (bHeavyVehicle)
+    {
+        if (TrialStage==0 && Time>1.)
+        {
+            ViewIndex=1; ArmLength=150; LookYaw=42; bCut=true; TrialStage++;
+        }
+        else if (TrialStage==1 && Time>1.6)
+        {
+            TrialStage++;
+            FScreenshotRequest::RequestScreenshot(TEXT("HeavyChase"),false,false);
+        }
+        else if (TrialStage==2 && Time>2.2)
+        {
+            ViewIndex=0; Joints[0]=.22f; Joints[1]=.12f; bCut=true; TrialStage++;
+        }
+        else if (TrialStage==3 && Time>3.)
+        {
+            TrialStage++;
+            FScreenshotRequest::RequestScreenshot(TEXT("HeavyAim"),false,false);
+        }
+        else if (TrialStage==4 && Time>3.5)
+        {
+            PressedSinceSend|=262144; TrialStage++;
+        }
+        else if (TrialStage==5 && R->Points[0]>=1)
+        {
+            TrialStage++;
+            UE_LOG(LogTemp,Display,TEXT("[RMUE] heavy trial shot=%d hits=%d bodies=%d"),R->Points[0],R->Points[1],R->GetBodiesPerFrame());
+            FScreenshotRequest::RequestScreenshot(TEXT("HeavyFire"),false,false);
+        }
+        if (Time>7.) FPlatformMisc::RequestExit(false);
+        return;
+    }
     struct Step { double At; int View; int Input; const TCHAR* Name; };
     const Step Steps[]={
         {.2,0,0,nullptr},{.45,0,0,TEXT("Controls")},{.7,0,0,nullptr},
@@ -335,6 +388,7 @@ void ARMUePosePawn::ResetRound()
     Keys = 0;
     SelectedJoint = 1;
     Joints = {0.0f, 1.0647f, 2.62f, 0.0f, 0.0f, -1.5708f};
+    if (bHeavyVehicle) Joints.Init(0.f,6);
     LookYaw = LookPitch = Zoom = 0;
     bCut = true;
     SendControl();
@@ -343,6 +397,7 @@ void ARMUePosePawn::ResetRound()
 void ARMUePosePawn::CycleView()
 {
     ViewIndex = ViewIndex>=4 ? 0 : (ViewIndex + 1) % 4;
+    if (bHeavyVehicle && ViewIndex==2) ViewIndex=3;
     bCut = true;
     LookYaw = LookPitch = Zoom = 0.f;
     UE_LOG(LogTemp, Display, TEXT("[RMUE] view=%d"), ViewIndex);
@@ -352,7 +407,7 @@ void ARMUePosePawn::UpdateView(float Dt, APlayerController* PC)
 {
     if (!Base.IsValid()) Base = FindTagged(BaseBodyId);
     if (!Gripper.IsValid()) Gripper = FindTagged(CamBodyId);
-    if (!StereoMount.IsValid()) StereoMount = FindTagged(8);
+    if (!StereoMount.IsValid()) StereoMount = FindTagged(bHeavyVehicle?6:8);
     if (!ReceiverRef.IsValid())
     {
         for (TActorIterator<AActor> It(GetWorld()); It; ++It)
@@ -385,7 +440,7 @@ void ARMUePosePawn::UpdateView(float Dt, APlayerController* PC)
     float DX = 0, DY = 0;
     if (PC)
     {
-        if (PC->IsInputKeyDown(EKeys::RightMouseButton)) PC->GetInputMouseDelta(DX,DY);
+        if (!bHeavyVehicle && PC->IsInputKeyDown(EKeys::RightMouseButton)) PC->GetInputMouseDelta(DX,DY);
         LookYaw = FRotator::NormalizeAxis(LookYaw + DX*.16f);
         LookPitch = FMath::Clamp(LookPitch - DY*.16f,-55.f,65.f);
         Zoom = FMath::Clamp(Zoom + 4.f*(int(PC->WasInputKeyJustPressed(EKeys::MouseScrollDown))
@@ -395,7 +450,15 @@ void ARMUePosePawn::UpdateView(float Dt, APlayerController* PC)
     FVector Pos = P + FRotator(0,Yaw,0).RotateVector(FVector(18,0,51));
     FRotator Rot(-9+LookPitch,Yaw+LookYaw,0);
     ViewFov = 84;
-    if ((ViewIndex == 0 || ViewIndex == 2) && StereoMount.IsValid())
+    if (bHeavyVehicle && ViewIndex==0 && StereoMount.IsValid())
+    {
+        const FQuat Mount=StereoMount->GetActorQuat();
+        const FVector Forward(.39034,0,-.92067),Up(0,1,0);
+        Pos=StereoMount->GetActorLocation()+Mount.RotateVector(Forward*27.+Up*8.);
+        Rot=FRotationMatrix::MakeFromXZ(Mount.RotateVector(Forward),Mount.RotateVector(Up)).Rotator();
+        ViewFov=72;
+    }
+    else if ((ViewIndex == 0 || ViewIndex == 2) && StereoMount.IsValid())
     {
         // V27 identifies the stereo bar in Link_3. Its lens face points along
         // local +Z and its long axis is Y. The optical offsets are measured

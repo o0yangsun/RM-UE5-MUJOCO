@@ -9,6 +9,14 @@
       "mjcf": "assets/arm_v8/arm_v8_arena.xml",
       "layout": "arm_v8",
       "roles": ["player", "opponent"]
+    },
+    {
+      "id": "heavy_42mm",
+      "name": "重装发射车（42 mm）",
+      "description": "四轮全向底盘 / 偏航俯仰云台 / 42 mm 弹丸仿真",
+      "mjcf": "assets/heavy/heavy.xml",
+      "layout": "heavy_42mm",
+      "roles": ["player", "opponent"]
     }
   ]
 }

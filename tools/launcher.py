@@ -24,8 +24,8 @@ CONTROLS=[
     ("Shift + WASD","加速"),
     ("1–6   [ / ]","键盘模式选择和调节机械臂关节"),
     ("G","夹爪开合，两种控制模式均使用键盘"),
-    ("H","键盘机械臂回收"),
-    ("P","一键生成训练能量单元至夹爪中段"),
+    ("H / RMB","工程臂回收 / 发射车按住右键瞄准"),
+    ("P / LMB","工训供矿 / 发射车左键发射 42 mm"),
     ("V / M","切换车辆相机 / 场地观察视角"),
     ("Tab","切换所选红蓝方"),
     ("B / N / U","基地展开 / 前哨站停止 / 释放资源区单元"),
@@ -97,6 +97,7 @@ class Launcher:
         tk.Label(row,text=label,bg=PANEL,fg=TEXT,font=("Microsoft YaHei UI",10),width=12,anchor="w").pack(side="left")
         box=ttk.Combobox(row,textvariable=var,values=values,state="readonly",font=("Microsoft YaHei UI",10))
         box.pack(side="right",fill="x",expand=True)
+        return box
 
     def configuration(self,page):
         page.columnconfigure(0,weight=1)
@@ -111,29 +112,44 @@ class Launcher:
         self.choice(left,"红方操作车辆",self.player,[p["name"] for p in self.profiles.values() if "player" in p["roles"]])
         self.choice(left,"蓝方训练车辆",self.opponent,[p["name"] for p in self.profiles.values() if "opponent" in p["roles"]])
         self.choice(left,"蓝方行为",self.motion,["巡航","静止"])
-        tk.Label(left,text=self.profiles[self.default]["description"],fg=DIM,bg=PANEL,
-                 justify="left",wraplength=360,font=("Microsoft YaHei UI",9)).pack(anchor="w",padx=18,pady=(14,5))
-        # A real simulation screenshot gives the model selector context.
-        preview=ROOT/"docs/public/vehicle.png"
-        if not preview.is_file(): preview=ROOT/"docs/images/Field27ArmMoved.png"
-        if preview.is_file():
-            try:
-                from PIL import Image,ImageTk
-                pic=Image.open(preview)
-                pic.thumbnail((390,218))
-                self.image=ImageTk.PhotoImage(pic)
-                tk.Label(left,image=self.image,bg=PANEL).pack(anchor="w",padx=18,pady=(4,14))
-            except (ImportError,tk.TclError): pass
+        self.vehicle_description=tk.Label(left,fg=DIM,bg=PANEL,justify="left",wraplength=360,font=("Microsoft YaHei UI",9))
+        self.vehicle_description.pack(anchor="w",padx=18,pady=(14,5))
+        self.preview=tk.Label(left,bg=PANEL)
+        self.preview.pack(anchor="w",padx=18,pady=(4,14))
         right=self.card(page,"操控与进场","配置本次训练的输入、相机和画质")
         right.grid(row=0,column=1,sticky="nsew",padx=(8,0),pady=8)
-        self.choice(right,"控制方式",self.control,["实物控制器","键盘"])
-        self.choice(right,"初始视角",self.camera,["双目左相机","第三人称跟随"])
+        self.control_box=self.choice(right,"控制方式",self.control,["实物控制器","键盘"])
+        self.camera_box=self.choice(right,"初始视角",self.camera,["双目左相机","第三人称跟随"])
         self.choice(right,"画质预设",self.quality,["标准画质","性能优先"])
         tk.Checkbutton(right,text="播放进场动画（Enter 可跳过）",variable=self.intro,bg=PANEL,fg=TEXT,
                        activebackground=PANEL,activeforeground=TEXT,selectcolor="#26384a",
                        font=("Microsoft YaHei UI",10)).pack(anchor="w",padx=18,pady=(16,4))
-        tk.Label(right,text="机械臂 J1–J6 可通过飞特控制器跟随；\n夹爪使用 G 键开合，J7 不参与驱动。",
-                 bg=PANEL,fg=ACCENT,justify="left",font=("Microsoft YaHei UI",10)).pack(anchor="w",padx=18,pady=16)
+        self.vehicle_controls=tk.Label(right,bg=PANEL,fg=ACCENT,justify="left",font=("Microsoft YaHei UI",10))
+        self.vehicle_controls.pack(anchor="w",padx=18,pady=16)
+        self.player.trace_add("write",self.update_vehicle)
+        self.update_vehicle()
+
+    def update_vehicle(self,*_):
+        profile=self.profiles[self.names[self.player.get()]]
+        heavy=profile["layout"]=="heavy_42mm"
+        self.vehicle_description.configure(text=profile["description"])
+        self.control_box.configure(values=["键盘"] if heavy else ["实物控制器","键盘"])
+        if heavy: self.control.set("键盘")
+        first="炮管瞄准视角" if heavy else "双目左相机"
+        self.camera_box.configure(values=[first,"第三人称跟随"])
+        if self.camera.get()!="第三人称跟随": self.camera.set(first)
+        self.vehicle_controls.configure(text="按住鼠标右键移动云台，左键发射 42 mm。\n1/2 和 [ ] 可微调偏航、俯仰。" if heavy else
+            "机械臂 J1–J6 可通过飞特控制器跟随；\n夹爪使用 G 键开合，J7 不参与驱动。")
+        path=ROOT/"docs/public"/("heavy.png" if heavy else "vehicle.png")
+        self.preview.configure(image="")
+        if path.is_file():
+            try:
+                from PIL import Image,ImageTk
+                pic=Image.open(path)
+                pic.thumbnail((390,218))
+                self.image=ImageTk.PhotoImage(pic)
+                self.preview.configure(image=self.image)
+            except (ImportError,tk.TclError): pass
 
     def controls(self,page):
         container=tk.Frame(page,bg=PANEL,highlightbackground="#30445a",highlightthickness=1)
@@ -154,7 +170,7 @@ class Launcher:
         result=[sys.executable,"-B","-X","utf8","-u",str(ROOT/"tools/run_rm.py"),
                 "--player-vehicle",self.names[self.player.get()],"--opponent-vehicle",self.names[self.opponent.get()],
                 "--opponent-mode","patrol" if self.motion.get()=="巡航" else "stationary",
-                "--camera","stereo" if self.camera.get()=="双目左相机" else "chase"]
+                "--camera","chase" if self.camera.get()=="第三人称跟随" else "stereo"]
         if self.control.get()=="实物控制器": result.append("--controller")
         if self.quality.get()=="性能优先": result.append("--fast")
         if not self.intro.get(): result.append("--skip-intro")
@@ -189,6 +205,9 @@ def main():
         assert len(app.tabs.tabs())==2 and "engineer_v27" in app.command()
         app.motion.set("静止");app.camera.set("第三人称跟随")
         assert "stationary" in app.command() and "chase" in app.command()
+        if "heavy_42mm" in app.profiles:
+            app.player.set(app.profiles["heavy_42mm"]["name"])
+            assert "heavy_42mm" in app.command() and "--controller" not in app.command()
         root.destroy()
         print("PASS launcher vehicle registry, control selection, key page")
         return 0

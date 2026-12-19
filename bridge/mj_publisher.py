@@ -71,7 +71,9 @@ def main() -> int:
         if not args.control_port or args.hz != 125 or args.prefix != "robot/":
             ap.error("practice requires --control-port and --hz 125 with default prefix")
         model = practice.build(True,(3.8,-4.3,-.09),args.player_vehicle,args.opponent_vehicle)
-        args.pose = ",".join(map(str, practice.STOW))
+        args.pose = None if practice.is_heavy(model,"robot/") else ",".join(map(str, practice.STOW))
+        if args.controller_config and practice.is_heavy(model,"robot/"):
+            ap.error("The six-axis Feetech controller is for the engineering arm. Select keyboard for the heavy vehicle.")
     else:
         model = load_scene(args.mjcf, args.robot, tuple(args.position), args.prefix)
     data = mujoco.MjData(model)
@@ -113,6 +115,7 @@ def main() -> int:
         if args.practice:
             training = practice.Round(model,data,args.opponent_mode)
             car = training.player
+            if car.heavy: cur_joints=[0.]*6
         else:
             car = CC.CarController(model, args.prefix)
         car.joints = list(cur_joints)
@@ -203,7 +206,7 @@ def main() -> int:
                     reset_down = resetting
                     if resetting:
                         last_grip = 0
-                        cur_keys, cur_joints = 128, practice.STOW
+                        cur_keys, cur_joints = 128, [0.]*6 if training.player.heavy else practice.STOW
                     if controller:
                         targets = None if resetting else controller.targets()
                         hardware_live = targets is not None

@@ -15,6 +15,11 @@ STOW = [0., 1.0647, 2.62, 0., 0., -1.5708]
 from rmuc_field import Field, fixture_xml, align, CELL_CONTACTS
 from field_layout import TRAIN_CELL,NORMAL
 from vehicle_profiles import resolve_vehicle
+from heavy_weapon import ProjectilePool,projectile_xml,BALL_COUNT,BALL_WIRE_START
+
+HEAVY_WHEELS=[f"Link_wheel{i}" for i in range(1,5)]
+HEAVY_HOME=[-math.atan2(.92067,.39034),0.]
+HEAVY_LINKS={1:"base_link",4:"Link_yaw",6:"Link_pitch",**{18+i:w for i,w in enumerate(HEAVY_WHEELS)}}
 
 # The pad faces close across local X; the gripper approaches along +Y.
 # Center the narrower waist between the pads and put the cylinder axis along
@@ -104,33 +109,41 @@ class Round:
         stamp=data.time
         mj.mj_resetData(model,data)
         data.time=stamp
-        self.player=Drive(model,"robot/")
-        self.bot=Drive(model,"bot/")
+        self.player=make_driver(model,"robot/")
+        self.bot=make_driver(model,"bot/")
         self.opponent_mode=opponent_mode
         for driver in (self.player,self.bot):
             driver.reset_pose(data)
         self.field=Field(model,data)
-        self.training_cell=TrainingCell(model,data)
+        self.training_cell=None if self.player.heavy else TrainingCell(model,data)
+        self.projectiles=ProjectilePool(model,data) if self.player.heavy else None
         self.flags={}
         mj.mj_forward(model,data)
 
     def control(self,data,keys,joints,connected=True,grip=None):
         self.field.step(data, keys if connected else keys & 64)
-        if self.training_cell.visible and not self.training_cell.held and data.eq_active[self.training_cell.park]:
+        if self.training_cell and self.training_cell.visible and not self.training_cell.held and data.eq_active[self.training_cell.park]:
             self.training_cell.visible=False
         if self.opponent_mode=="patrol":
             self.bot.auto(data)
         else:
             self.bot.drive(data,0.,0.,0.)
         self.player.apply(data,keys if self.field.left else keys & 64,joints,grip)
-        self.training_cell.step(data,keys if connected else 0,self.player.grip_target,self.field.is_attached(TRAIN_CELL))
+        if self.training_cell:
+            self.training_cell.step(data,keys if connected else 0,self.player.grip_target,self.field.is_attached(TRAIN_CELL))
+        if self.projectiles:
+            self.projectiles.step(data,keys if connected and self.field.left else 0)
 
     def update(self,data,keys):
         f=self.field
         self.flags[43]=1 | (f.left<<1) | (int(f.started is not None)<<10)
         self.flags[44]=f.status() | (int(self.player.grip_target>.017)<<10)
         self.flags[15]=1 | (round(100*f.extension[f.side])<<1) | (f.phase[f.side]<<8)
-        self.flags[TRAIN_CELL]=self.training_cell.flags()
+        self.flags[TRAIN_CELL]=self.training_cell.flags() if self.training_cell else 0
+        if self.projectiles:
+            self.flags.update(self.projectiles.flags())
+            self.flags[1]=1|(min(32767,self.projectiles.shots)<<1)
+            self.flags[22]=1|(min(32767,self.projectiles.hits)<<1)
         for k in range(58,70):
             self.flags[k]=int(k not in f.consumed)
         for side in range(2):
@@ -138,7 +151,9 @@ class Round:
             self.flags[72+side]=1|(min(16383,round(1000*max(0.,f.depth[side])))<<1)|(int(data.time<f.confirm_block_until[side])<<15)
         for i,q in enumerate(self.player.joint_q):
             deg=math.degrees(data.qpos[q])
-            if i==5:
+            if self.player.heavy and i==0:
+                deg=math.remainder(deg-math.degrees(HEAVY_HOME[0]),360.)
+            elif i==5:
                 deg=math.remainder(deg,360.)
             self.flags[4+2*i]=1 | (max(0,min(32767,round((deg+240)*50)))<<1)
 
@@ -208,8 +223,13 @@ def practice_arena():
 
 def proxy_robot(index,vehicle=None):
     """Link bounds for external contacts only, preserve inertias and joint frames."""
-    _,path=resolve_vehicle(vehicle,"opponent" if index else "player")
+    profile,path=resolve_vehicle(vehicle,"opponent" if index else "player")
     xml = ET.parse(path).getroot()
+    if profile["layout"]=="heavy_42mm":
+        for geom in xml.find("worldbody").iter("geom"):
+            geom.set("contype",str(2<<index))
+            geom.set("conaffinity",str(1|8|(4>>index)))
+        return mj.MjSpec.from_string(ET.tostring(xml,encoding="unicode"))
     xml.find("compiler").attrib.pop("meshdir", None)
     for asset in xml.findall("asset"):
         xml.remove(asset)
@@ -246,11 +266,17 @@ def build(two=False, start=(2., -6., -.14),player_vehicle=None,opponent_vehicle=
     spec = mj.MjSpec.from_file(str(practice_arena()))
     spec.option.cone = mj.mjtCone.mjCONE_ELLIPTIC
     spec.memory = 64 * 1024 * 1024
-    for i in range(1 + int(two)):
-        child = proxy_robot(i,opponent_vehicle if i else player_vehicle)
+    profiles=[resolve_vehicle(player_vehicle,"player")[0]]
+    if two:
+        profiles.append(resolve_vehicle(opponent_vehicle,"opponent")[0])
+    for i,profile in enumerate(profiles):
+        child = proxy_robot(i,profile["id"])
         child.memory = spec.memory
         frame = spec.worldbody.add_frame()
-        frame.pos = [6.8, -2.45, -.045] if i else start
+        position=np.array([6.8,-2.45,-.045] if i else start,dtype=float)
+        if profile["layout"]=="heavy_42mm":
+            position[2]+=.16
+        frame.pos=position
         spec.attach(child, prefix="bot/" if i else "robot/", frame=frame)
     if two:
         target = mj.MjSpec.from_string(fixture_xml())
@@ -259,18 +285,26 @@ def build(two=False, start=(2., -6., -.14),player_vehicle=None,opponent_vehicle=
         target.option.integrator = spec.option.integrator
         target.memory = spec.memory
         spec.attach(target, prefix="field/", frame=spec.worldbody.add_frame())
-        spec.add_equality(name="train_grasp",type=mj.mjtEq.mjEQ_WELD,
+        if profiles[0]["layout"]=="arm_v8":
+            spec.add_equality(name="train_grasp",type=mj.mjtEq.mjEQ_WELD,
                           name1="robot/Link_6",name2=f"field/part{TRAIN_CELL}",
                           objtype=mj.mjtObj.mjOBJ_BODY,active=0,
                           data=[0.,0.,0.,*TRAIN_OFFSET,*TRAIN_QUAT,1.],
                           solref=[.012,1.])
+        else:
+            ammo=mj.MjSpec.from_string(projectile_xml())
+            ammo.option.timestep=.001
+            ammo.option.cone=spec.option.cone
+            ammo.option.integrator=spec.option.integrator
+            spec.attach(ammo,prefix="ammo/",frame=spec.worldbody.add_frame())
     model = spec.compile()
     # Two physics steps per control cycle. Full-resolution MJCF keeps its own settings.
-    model.opt.timestep = .004
-    for i in range(1 + int(two)):
+    model.opt.timestep = .002 if profiles[0]["layout"]=="heavy_42mm" else .004
+    for i,profile in enumerate(profiles):
         prefix = "bot/" if i else "robot/"
-        for w in ("A0", "B1", "B2", "A3"):
-            tire = model.geom(prefix + "wheel_" + w + "_tire")
+        wheels=HEAVY_WHEELS if profile["layout"]=="heavy_42mm" else ["wheel_"+w for w in ("A0","B1","B2","A3")]
+        for w in wheels:
+            tire = model.geom(prefix + w + "_tire")
             # Equivalent omni drive supplies the tangential force at wheel contacts.
             tire.priority[0] = 5
             tire.friction[:] = [.015, .001, .0001]
@@ -284,25 +318,43 @@ def visual_ids(model):
              16:"Link_gripper_down", 17:"Link_store_right",
              18:"wheel_A0", 19:"wheel_B1", 20:"wheel_B2", 21:"wheel_A3"}
     links.update({2*i+2:f"Link_{i}" for i in range(1,7)})
-    ids = {model.body(prefix+name).id: offset+i for prefix,offset in
-           [("robot/",0),("bot/",21)] for i,name in links.items()}
+    ids={}
+    for prefix,offset in (("robot/",0),("bot/",21)):
+        mapping=HEAVY_LINKS if is_heavy(model,prefix) else links
+        ids.update({model.body(prefix+name).id:offset+i for i,name in mapping.items()})
     ids.update({model.body(f"field/part{k}").id:k for k in range(43,75)})
+    if is_heavy(model,"robot/"):
+        ids.update({model.body(f"ammo/ball{i}").id:BALL_WIRE_START+i for i in range(BALL_COUNT)})
     return ids
+
+
+def is_heavy(model,prefix):
+    return mj.mj_name2id(model,mj.mjtObj.mjOBJ_JOINT,prefix+"Joint_yaw")>=0
+
+
+def make_driver(model,prefix):
+    return HeavyDrive(model,prefix) if is_heavy(model,prefix) else Drive(model,prefix)
 
 class Drive(cc.CarController):
     """Equivalent planar drive, bounded by the last solved normal load per wheel."""
     def __init__(self, model, prefix):
         super().__init__(model, prefix)
+        self.heavy=False
+        wheels=["wheel_"+name for name in ("A0","B1","B2","A3")]
+        self.configure_chassis(model,prefix,wheels,.06,[1,1,1,1],[-1,1,1,-1],[1,-1,1,-1],.417,[0,-1,0])
+        self.joint_q = model.jnt_qposadr[model.actuator_trnid[self.arm_acts,0]]
+        self.grip = [model.actuator(prefix+"Joint_gripper_"+s+"_act").id for s in ("up","down")]
+
+    def configure_chassis(self,model,prefix,wheels,radius,spin,strafe,sides,lever,up):
         self.base = model.body(prefix+"base_link").id
         self.q = model.joint(prefix+"root").qposadr[0]
         self.v = model.joint(prefix+"root").dofadr[0]
-        self.joint_q = model.jnt_qposadr[model.actuator_trnid[self.arm_acts,0]]
-        self.wheels = [model.body(prefix+"wheel_"+name).id for name in ("A0","B1","B2","A3")]
-        self.grip = [model.actuator(prefix+"Joint_gripper_"+s+"_act").id for s in ("up","down")]
+        self.wheels = [model.body(prefix+name).id for name in wheels]
+        self.radius,self.spin,self.strafe,self.sides,self.lever=radius,spin,strafe,sides,lever
+        self.local_up=np.array(up)
         self.loads = np.zeros(4)
         self.wrench = np.zeros(6)
-        self.wheel_index = {model.geom(prefix+"wheel_"+s+"_tire").id: i
-                            for i,s in enumerate(("A0","B1","B2","A3"))}
+        self.wheel_index = {model.geom(prefix+w+"_tire").id:i for i,w in enumerate(wheels)}
         self.mass = model.body_subtreemass[self.base]
         self.heading = 0.
         self.patrol = 1
@@ -315,22 +367,23 @@ class Drive(cc.CarController):
 
     def apply(self, data, keys, joints, grip=None):
         self.keys, self.joints = keys, joints
-        f = int(bool(keys & cc.KEY_W)) - int(bool(keys & cc.KEY_S))
-        l = int(bool(keys & cc.KEY_A)) - int(bool(keys & cc.KEY_D))
-        r = int(bool(keys & cc.KEY_Q)) - int(bool(keys & cc.KEY_E))
-        scale = max(1., math.hypot(f, l))
-        boost=1.65 if keys & cc.KEY_SPRINT else 1.
-        self.drive(data, f*.95*boost/scale, l*.80*boost/scale, r*1.8)
+        self.movement(data,keys)
         for a, angle in zip(self.arm_acts, joints):
             if self.model.actuator_ctrllimited[a]:
                 lo, hi = self.model.actuator_ctrlrange[a]
                 angle=min(hi, max(lo, angle))
             data.ctrl[a] = angle
         self.grip_target = (.035 if keys & 64 else 0.) if grip is None else float(np.clip(grip,0.,.035))
-        # A keyboard toggle gives a stable endpoint. Rate-limit the actuator
-        # request to avoid a discontinuous force application at the pads.
-        increment=.12*2*self.model.opt.timestep
+        increment=.12*.008
         data.ctrl[self.grip] += np.clip(self.grip_target-data.ctrl[self.grip],-increment,increment)
+
+    def movement(self,data,keys):
+        f = int(bool(keys & cc.KEY_W)) - int(bool(keys & cc.KEY_S))
+        l = int(bool(keys & cc.KEY_A)) - int(bool(keys & cc.KEY_D))
+        r = int(bool(keys & cc.KEY_Q)) - int(bool(keys & cc.KEY_E))
+        scale = max(1., math.hypot(f, l))
+        boost=1.65 if keys & cc.KEY_SPRINT else 1.
+        self.drive(data, f*.95*boost/scale, l*.80*boost/scale, r*1.8)
 
     def auto(self, data):
         x,y = data.qpos[self.q:self.q+2]
@@ -357,16 +410,39 @@ class Drive(cc.CarController):
             self.heading = yaw
         err = math.remainder(self.heading-yaw, math.tau)
         turn = max(-9.,min(9., 12*(wz-self.yaw_rate)+24*err))
-        # Plane normal of the chassis (model up is local -Y) compensates slope.
-        ax = 19*(c*vx-s*vy-wx) + 9.81*d.xmat[self.base,1]
-        ay = 19*(s*vx+c*vy-wy) + 9.81*d.xmat[self.base,4]
-        for j, (body, act, sign, side) in enumerate(zip(
-                self.wheels, self.wheel_acts, (-1,1,1,-1), (1,-1,1,-1))):
-            d.ctrl[act] = max(-25.,min(25.,(vx+sign*vy-side*.417*wz)/.06))
+        up=d.xmat[self.base].reshape(3,3)@self.local_up
+        ax = 19*(c*vx-s*vy-wx) - 9.81*up[0]
+        ay = 19*(s*vx+c*vy-wy) - 9.81*up[1]
+        for j, (body, act, sign, side,spin) in enumerate(zip(
+                self.wheels, self.wheel_acts, self.strafe,self.sides,self.spin)):
+            limit=40. if self.heavy else 25.
+            d.ctrl[act] = max(-limit,min(limit,spin*(vx+sign*vy-side*self.lever*wz)/self.radius))
             x,y = d.xpos[body,:2] - d.xpos[self.base,:2]
             fx = self.mass*.25*ax - y*turn/.348
             fy = self.mass*.25*ay + x*turn/.348
             gain = min(1., .8*self.loads[j]/max(1e-8,math.hypot(fx,fy)))
             d.xfrc_applied[body,0] = fx*gain
             d.xfrc_applied[body,1] = fy*gain
+
+
+class HeavyDrive(Drive):
+    """Four-wheel heavy chassis with independently actuated turret axes."""
+    def __init__(self,model,prefix):
+        self.model=model
+        self.heavy=True
+        self.wheel_acts=[model.actuator(prefix+f"Joint_wheel{i}_act").id for i in range(1,5)]
+        self.arm_acts=[model.actuator(prefix+"Joint_"+name+"_act").id for name in ("yaw","pitch")]
+        self.joint_q=model.jnt_qposadr[model.actuator_trnid[self.arm_acts,0]]
+        self.configure_chassis(model,prefix,HEAVY_WHEELS,.0762,[-1,1,-1,1],[-1,1,1,-1],[1,1,-1,-1],.465,[0,0,1])
+
+    def reset_pose(self,data):
+        data.qpos[self.joint_q]=HEAVY_HOME
+        data.ctrl[self.arm_acts]=HEAVY_HOME
+
+    def apply(self,data,keys,joints,grip=None):
+        self.movement(data,keys)
+        yaw,pitch=joints[:2]
+        data.ctrl[self.arm_acts[0]]=HEAVY_HOME[0]+yaw
+        lo,hi=self.model.actuator_ctrlrange[self.arm_acts[1]]
+        data.ctrl[self.arm_acts[1]]=np.clip(pitch,lo,hi)
 

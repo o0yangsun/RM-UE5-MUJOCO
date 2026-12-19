@@ -1,0 +1,52 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mujoco model="heavy_42mm">
+  <compiler angle="radian" autolimits="true" balanceinertia="true" />
+  <option timestep=".001" integrator="implicitfast" />
+  <worldbody>
+    <body name="base_link">
+      <freejoint name="root" />
+      <body name="Link_wheel1" pos="0.2183 0.24897 0.0075495" euler="-1.5708 0 0">
+        <joint name="Joint_wheel1" type="hinge" axis="0 0 -1" damping=".06" armature=".003" limited="false" />
+        <inertial pos="0.0 0.0 -0.0140007711974521" mass="0.192661156072313" fullinertia="7.17814146144899E-05 7.18362101687248E-05 0.000121338238658554 1.91083226740322E-08 -1.66321970245036E-12 1.53409242863239E-11" />
+        <geom name="Link_wheel1_tire" type="cylinder" pos="0 0 -.014" size=".0762 .022" friction=".015 .001 .0001" priority="5" solref=".016 1" />
+      </body>
+      <body name="Link_wheel2" pos="-0.21839 0.24897 0.004461" euler="-1.5708 0 0">
+        <joint name="Joint_wheel2" type="hinge" axis="0 0 1" damping=".06" armature=".003" limited="false" />
+        <inertial pos="0.0 0.0 -0.0139969795728581" mass="0.146859648419922" fullinertia="1.63389423363269E-05 1.63389434878216E-05 1.28221370703019E-05 1.3221195812961E-12 2.93849052330805E-13 5.92230542945485E-13" />
+        <geom name="Link_wheel2_tire" type="cylinder" pos="0 0 -.014" size=".0762 .022" friction=".015 .001 .0001" priority="5" solref=".016 1" />
+      </body>
+      <body name="Link_wheel3" pos="0.21823 -0.24467 0.007461" euler="1.567 0 0">
+        <joint name="Joint_wheel3" type="hinge" axis="0 -0.0037552 0.99999" damping=".06" armature=".003" limited="false" />
+        <inertial pos="0.0 0.0 -0.014011558050065" mass="0.192661168591293" fullinertia="7.17814510708479E-05 7.1836924609931E-05 0.000121337584945185 1.91013984823393E-08 7.00040549032343E-11 -1.85906460694432E-07" />
+        <geom name="Link_wheel3_tire" type="cylinder" pos="0 0 -.014" size=".0762 .022" friction=".015 .001 .0001" priority="5" solref=".016 1" />
+      </body>
+      <body name="Link_wheel4" pos="-0.21845 -0.24467 0.0045495" euler="1.567 0 0">
+        <joint name="Joint_wheel4" type="hinge" axis="0 0.0037552 -0.99999" damping=".06" armature=".003" limited="false" />
+        <inertial pos="0.0 0.0 -0.0139859167160714" mass="0.146859658499268" fullinertia="1.63389454597284E-05 1.63388964964334E-05 1.28221858112058E-05 1.13287408378974E-12 -7.96405755875833E-13 1.32066318314508E-08" />
+        <geom name="Link_wheel4_tire" type="cylinder" pos="0 0 -.014" size=".0762 .022" friction=".015 .001 .0001" priority="5" solref=".016 1" />
+      </body>
+      <body name="Link_yaw" pos="-7.6262E-05 0.0021477 0.22405" euler="0 0 0">
+        <joint name="Joint_yaw" type="hinge" axis="0 0 -1" damping=".06" armature=".003" limited="false" />
+        <body name="Link_pitch" pos="-0.01171 0.02762 0.145" euler="-1.5708 0 0">
+          <joint name="Joint_pitch" type="hinge" axis="-0.92067 0 -0.39034" damping=".06" armature=".003" limited="true" range="-0.2617993877991494 0.6108652381980153" />
+          <inertial pos="0.0389987922124966 -0.00449163481732295 -0.0883565206000816" mass="2.04584090391172" fullinertia="0.00266735072734788 0.00293353208155675 0.00371824432677167 -2.82937964338714E-05 -0.000613273421324998 7.05761302759443E-05" />
+          <geom type="box" pos=".008 0 -.035" size=".107 .073 .105" />
+          <geom name="barrel" type="capsule" fromto="0.04293743081835203 0.0 -0.10127377268927643 0.10678221592521273 -0.002 -0.2495017490799446" size=".034" />
+          <site name="muzzle" pos="0.11654072292938364 -0.002 -0.2725185156002347" zaxis="0.39034028016683664 0.0 -0.9206706608116039" size=".008" />
+        </body>
+        <inertial pos="-0.0204426286334776 0.0246989226533703 0.0400332205237159" mass="0.45751353206818" fullinertia="0.000956517733342508 0.000820910593869713 0.000908123248522589 7.00924172760014E-05 9.13936569027817E-05 -5.27184856096735E-05" />
+        <geom type="box" pos="-.06 .034 .08" size=".139 .113 .088" />
+      </body>
+      <inertial pos="-0.0028426601882976 0.00145188563424958 0.0799344779093396" mass="10.452840273026" fullinertia="0.0191153912457339 0.0177564358631541 0.0275480138948171 -3.82539176369631E-05 5.13060107479622E-05 1.66158406931942E-06" />
+      <geom name="chassis" type="box" pos="0 0 .087" size=".28 .221 .114" />
+    </body>
+  </worldbody>
+  <actuator>
+    <velocity name="Joint_wheel1_act" joint="Joint_wheel1" kv="18" ctrllimited="true" ctrlrange="-40 40" forcelimited="true" forcerange="-20 20" />
+    <velocity name="Joint_wheel2_act" joint="Joint_wheel2" kv="18" ctrllimited="true" ctrlrange="-40 40" forcelimited="true" forcerange="-20 20" />
+    <velocity name="Joint_wheel3_act" joint="Joint_wheel3" kv="18" ctrllimited="true" ctrlrange="-40 40" forcelimited="true" forcerange="-20 20" />
+    <velocity name="Joint_wheel4_act" joint="Joint_wheel4" kv="18" ctrllimited="true" ctrlrange="-40 40" forcelimited="true" forcerange="-20 20" />
+    <position name="Joint_yaw_act" joint="Joint_yaw" kp="65" kv="3" forcelimited="true" forcerange="-25 25" ctrllimited="false" />
+    <position name="Joint_pitch_act" joint="Joint_pitch" kp="65" kv="3" forcelimited="true" forcerange="-25 25" ctrllimited="true" ctrlrange="-0.2617993877991494 0.6108652381980153" />
+  </actuator>
+</mujoco>

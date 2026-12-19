@@ -30,27 +30,33 @@ namespace
         if (Material) for (int i=0; i<C->GetNumMaterials(); ++i) C->SetMaterial(i,Material);
     }
 
-    void InstallField(UWorld* World,const TArray<UMaterialInterface*>& Materials)
+    void InstallMeshes(UWorld* World,const TArray<UMaterialInterface*>& Materials,
+                       const FString& Relative,int32 IdOffset=0,bool bArena=true)
     {
         TArray<uint8> Bytes;
-        if (!FFileHelper::LoadFileToArray(Bytes,*(FPaths::ProjectContentDir()/TEXT("RMTraining/field25.bin"))))
+        if (!FFileHelper::LoadFileToArray(Bytes,*(FPaths::ProjectContentDir()/Relative)))
         {
-            UE_LOG(LogTemp,Error,TEXT("Rebuild field25.bin with tools/bake_field.py"));
+            UE_LOG(LogTemp,Error,TEXT("Missing procedural mesh asset %s"),*Relative);
             return;
         }
         FMemoryReader File(Bytes);
         int32 Version=0,NS=0,NB=0;
         File << Version << NS << NB;
-        if (Version!=2501 || NS<1 || NS>255 || NB<1 || NB>512) return;
+        if ((Version!=2501 && Version!=2502) || NS<0 || NS>255 || NB<1 || NB>512) return;
+        const bool bIndexed=Version==2502;
         TSet<int32> Sources;
         for (int i=0;i<NS;i++) { int32 Id; File << Id; Sources.Add(Id); }
         TMap<int32,UProceduralMeshComponent*> Comps;
         for (int Batch=0;Batch<NB;Batch++)
         {
-            int32 Id,M,N;
+            int32 Id,M,N,IndexCount;
             File << Id << M << N;
-            if (File.IsError() || N<3 || N%3 || N>6000000 || !Materials.IsValidIndex(M) ||
-                File.Tell()+12LL*N>File.TotalSize()) return;
+            if (bIndexed) File << IndexCount;
+            else IndexCount=N;
+            const int64 ByteCount=bIndexed?24LL*N+4LL*IndexCount:12LL*N;
+            if (File.IsError() || N<3 || N>6000000 || IndexCount<3 || IndexCount%3 || IndexCount>6000000 ||
+                !Materials.IsValidIndex(M) || File.Tell()+ByteCount>File.TotalSize()) return;
+            if (Id) Id+=IdOffset;
             auto*& Mesh=Comps.FindOrAdd(Id);
             if (!Mesh)
             {
@@ -69,9 +75,25 @@ namespace
             FProcMeshSection Section;
             Section.bEnableCollision=false;
             Section.ProcVertexBuffer.SetNum(N);
-            Section.ProcIndexBuffer.SetNumUninitialized(N);
+            Section.ProcIndexBuffer.SetNumUninitialized(IndexCount);
             const FVector3f* Pos=reinterpret_cast<const FVector3f*>(Bytes.GetData()+File.Tell());
-            for(int i=0;i<N;i+=3)
+            if (bIndexed)
+            {
+                for (int i=0;i<N;++i)
+                {
+                    auto& V=Section.ProcVertexBuffer[i];
+                    V.Position=FVector(Pos[2*i]);
+                    V.Normal=FVector(Pos[2*i+1]).GetSafeNormal();
+                    Section.SectionLocalBox+=V.Position;
+                }
+                const uint32* Indices=reinterpret_cast<const uint32*>(Bytes.GetData()+File.Tell()+24LL*N);
+                for (int i=0;i<IndexCount;++i)
+                {
+                    if (Indices[i]>=uint32(N)) return;
+                    Section.ProcIndexBuffer[i]=Indices[i];
+                }
+            }
+            else for(int i=0;i<N;i+=3)
             {
                 const FVector P(Pos[i]),Q(Pos[i+1]),R(Pos[i+2]);
                 const FVector Normal=FVector::CrossProduct(R-P,Q-P).GetSafeNormal();
@@ -84,13 +106,13 @@ namespace
                     Section.ProcIndexBuffer[k]=k;
                 }
             }
-            File.Seek(File.Tell()+12LL*N);
+            File.Seek(File.Tell()+ByteCount);
             const int SectionId=Mesh->GetNumSections();
             Mesh->SetProcMeshSection(SectionId,Section);
             Mesh->SetMaterial(SectionId,Materials[M]);
         }
         int Hidden=0;
-        for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
+        if (bArena) for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
         {
             auto* C=It->GetStaticMeshComponent();
             if (!C || !C->GetStaticMesh()) continue;
@@ -104,11 +126,20 @@ namespace
             }
         }
         for (auto& Pair:Comps) Pair.Value->RegisterComponent();
-        UE_LOG(LogTemp,Display,TEXT("[RMUE] field groups=%d replaced=%d/%d"),Comps.Num(),Hidden,NS);
+        if (bArena)
+        {
+            UE_LOG(LogTemp,Display,TEXT("[RMUE] field groups=%d replaced=%d/%d"),Comps.Num(),Hidden,NS);
+        }
+        else
+        {
+            UE_LOG(LogTemp,Display,TEXT("[RMUE] heavy groups=%d offset=%d"),Comps.Num(),IdOffset);
+        }
     }
 
     void SetupTraining(UWorld* World)
     {
+        const bool bPlayerHeavy=FParse::Param(FCommandLine::Get(),TEXT("RMPlayerHeavy"));
+        const bool bRivalHeavy=FParse::Param(FCommandLine::Get(),TEXT("RMOpponentHeavy"));
         auto Mat = [](const TCHAR* Name)
         {
             return LoadObject<UMaterialInterface>(nullptr,*FString::Printf(TEXT("/Game/RMTraining/%s.%s"),Name,Name));
@@ -211,10 +242,28 @@ namespace
             C->SetCastShadow(true);
             const bool Team = Id==2 || Id==17 || Id==8;
             auto* Common = Id>=18 ? Tire : ((Id==6 || Id==10 || Id==14) ? Ivory : Steel);
-            Paint(C,Team ? Scarlet : Common);
-            Spawn(C->GetStaticMesh(),Id+21,Team ? Azure : Common,C->GetComponentScale(),FVector(0,0,-3000));
+            if (bPlayerHeavy)
+            {
+                AActor* Original=C->GetOwner();
+                Original->Tags.Remove(FName(*FString::Printf(TEXT("RMUE:%d"),Id)));
+                Original->SetActorHiddenInGame(true);
+                Original->SetActorEnableCollision(false);
+            }
+            else Paint(C,Team ? Scarlet : Common);
+            if (!bRivalHeavy) Spawn(C->GetStaticMesh(),Id+21,Team ? Azure : Common,C->GetComponentScale(),FVector(0,0,-3000));
         }
-        InstallField(World,{Steel,Satin,Scarlet,Azure,Ivory,Ore,Cyan,Tire});
+        InstallMeshes(World,{Steel,Satin,Scarlet,Azure,Ivory,Ore,Cyan,Tire},TEXT("RMTraining/field25.bin"));
+        if (bPlayerHeavy) InstallMeshes(World,{Steel,Satin,Scarlet,Azure,Ivory,Ore,Cyan,Tire},TEXT("RMTraining/heavy_vehicle.bin"),0,false);
+        if (bRivalHeavy) InstallMeshes(World,{Steel,Satin,Azure,Scarlet,Ivory,Ore,Cyan,Tire},TEXT("RMTraining/heavy_vehicle.bin"),21,false);
+        if (bPlayerHeavy)
+        {
+            auto* Ball=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+            if (Ball) for (int i=0;i<12;++i)
+            {
+                auto* A=Spawn(Ball,75+i,Ore,FVector(.042),FVector(0,0,-5000));
+                A->SetActorHiddenInGame(true);
+            }
+        }
         auto* Armor=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube"));
         for (int Team=0;Team<2;++Team)
         {
@@ -322,10 +371,17 @@ void ARMUeOverlay::DrawHUD()
     {
         Panel(X-435*S,Y-235*S,870*S,470*S,Ink,Blue);
         Text(TEXT("CONTROL REFERENCE"),X,Y-218*S,White,1.55f*S,true);
-        Text(TEXT("F1  CLOSE  /  Keyboard grip is active in both input modes"),X,Y-185*S,Mint,.88f*S,true);
+        Text(P->IsHeavyVehicle()?TEXT("F1  CLOSE  /  Heavy vehicle 42 mm training"):TEXT("F1  CLOSE  /  Keyboard grip is active in both input modes"),X,Y-185*S,Mint,.88f*S,true);
         const TCHAR* LeftKeys[]={TEXT("W A S D"),TEXT("Q / E"),TEXT("SHIFT"),TEXT("G"),TEXT("P"),TEXT("1-6 / [ ]"),TEXT("H")};
         const TCHAR* LeftInfo[]={TEXT("Move chassis"),TEXT("Rotate chassis"),TEXT("Boost movement"),TEXT("Open / close grip"),
             TEXT("Spawn training cell"),TEXT("Select / jog joint (keyboard)"),TEXT("Home arm (keyboard)")};
+        if (P->IsHeavyVehicle())
+        {
+            LeftKeys[3]=TEXT("RMB"); LeftInfo[3]=TEXT("Hold and move mouse to aim");
+            LeftKeys[4]=TEXT("LMB"); LeftInfo[4]=TEXT("Fire 42 mm projectile");
+            LeftKeys[5]=TEXT("1 / 2 [ ]"); LeftInfo[5]=TEXT("Yaw / pitch and jog");
+            LeftInfo[6]=TEXT("Center turret");
+        }
         const TCHAR* RightKeys[]={TEXT("V / M"),TEXT("TAB"),TEXT("F / SHIFT+F"),TEXT("C"),TEXT("B / N / U"),TEXT("ENTER / T"),TEXT("SHIFT+U")};
         const TCHAR* RightInfo[]={TEXT("Camera / field view"),TEXT("Select team"),TEXT("Technology core / level"),TEXT("Confirm seated assembly"),
             TEXT("Armor / outpost / release"),TEXT("Start / reset"),TEXT("Preview mechanism step")};
@@ -351,16 +407,18 @@ void ARMUeOverlay::DrawHUD()
     Text(Team?TEXT("RED"):TEXT("BLUE"),X-151*S,26*S,Team?Red:Blue,1.f*S);
     Text(!P->bConnected ? TEXT("OFFLINE") : FString::Printf(TEXT("%02d:%02d"),Left/60,Left%60),
         X,21*S,White,1.32f*S,true);
-    Text(FString::Printf(TEXT("CELLS  %d/6"),(Flags>>6)&7),X+76*S,27*S,Gold,.83f*S);
+    Text(P->IsHeavyVehicle()?FString::Printf(TEXT("HITS %d"),State->Points[1]):FString::Printf(TEXT("CELLS  %d/6"),(Flags>>6)&7),X+76*S,27*S,Gold,.83f*S);
     const TCHAR* Modes[]={TEXT("STEREO L"),TEXT("CHASE"),TEXT("STEREO R"),TEXT("OBSERVER"),
         TEXT("BASE"),TEXT("RUNE"),TEXT("OUTPOST"),TEXT("RESOURCE"),TEXT("CORE"),TEXT("CELL SOCKET")};
     const float L=23*S,Top=H-115*S;
     Panel(L,Top,245*S,92*S,Ink,Mint);
-    Text(FString::Printf(TEXT("%s   /   %.2f m/s%s"),Modes[P->ViewIndex],P->Speed,
+    const TCHAR* ViewMode=P->IsHeavyVehicle()&&P->ViewIndex==0?TEXT("GUN SIGHT"):Modes[P->ViewIndex];
+    Text(FString::Printf(TEXT("%s   /   %.2f m/s%s"),ViewMode,P->Speed,
          P->IsSprinting()?TEXT("  FAST"):TEXT("")),L+12*S,Top+11*S,White,.88f*S);
-    Text(FString::Printf(TEXT("J%d   %+.1f deg     %s"),P->GetJoint(),State->JointAngle[P->GetJoint()-1],
-        Flags&1024?TEXT("OPEN"):TEXT("CLOSED")),L+12*S,Top+37*S,Dim,.85f*S);
-    Text(FString::Printf(TEXT("CORE L%d  %d%%   %s"),(Flags>>14)&3,State->Progress,
+    Text(P->IsHeavyVehicle()?FString::Printf(TEXT("YAW %+.1f   PITCH %+.1f"),State->JointAngle[0],State->JointAngle[1]):
+        FString::Printf(TEXT("J%d   %+.1f deg     %s"),P->GetJoint(),State->JointAngle[P->GetJoint()-1],Flags&1024?TEXT("OPEN"):TEXT("CLOSED")),L+12*S,Top+37*S,Dim,.85f*S);
+    Text(P->IsHeavyVehicle()?FString::Printf(TEXT("42 MM  /  SHOTS %d  HITS %d"),State->Points[0],State->Points[1]):
+         FString::Printf(TEXT("CORE L%d  %d%%   %s"),(Flags>>14)&3,State->Progress,
          Flags&2048?TEXT("BASE OPENING"):Flags&4?TEXT("BASE OPEN"):TEXT("BASE CLOSED")),
          L+12*S,Top+62*S,Gold,.77f*S);
     if (Flags&8192)
@@ -370,7 +428,8 @@ void ARMUeOverlay::DrawHUD()
              Flags&4096?Mint:Red,.84f*S,true);
     }
     Panel(X-250*S,H-88*S,500*S,65*S,Ink,Team?Red:Blue);
-    Text(TEXT("G GRIP   P CELL   C CONFIRM   V CAMERA   M FIELD   F CORE   F1 KEYS"),X,H-79*S,White,.76f*S,true);
+    Text(P->IsHeavyVehicle()?TEXT("RMB AIM   LMB FIRE   1/2 JOG   H CENTER   V CAMERA   F1 KEYS"):
+        TEXT("G GRIP   P CELL   C CONFIRM   V CAMERA   M FIELD   F CORE   F1 KEYS"),X,H-79*S,White,.76f*S,true);
     FString Info = FString::Printf(TEXT("%s   /   %s   /   %s"),!bStarted?TEXT("ENTER  START"):Left?TEXT("T  RESET"):TEXT("FINISHED"),
           Flags&8?TEXT("OUTPOST STOPPED"):TEXT("N  STOP POST"),Flags&32?TEXT("RUNE ACTIVE"):Flags&512?TEXT("SPACE  BIG RUNE"):TEXT("SMALL RUNE"));
     if (P->ViewIndex==8 && State->CorePhase>0 && State->AssemblyStage<2)
