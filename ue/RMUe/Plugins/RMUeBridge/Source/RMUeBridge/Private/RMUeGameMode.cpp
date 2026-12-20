@@ -15,6 +15,7 @@
 #include "Components/RectLightComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/TextRenderComponent.h"
 #include "Materials/MaterialInterface.h"
 #include "GameFramework/PlayerController.h"
 #include "EngineUtils.h"
@@ -285,29 +286,46 @@ namespace
         for (int Team=0;Team<2;++Team)
         {
             const bool Heavy=Team?bRivalHeavy:bPlayerHeavy;
+            InstallMeshes(World,{Steel,Satin,Scarlet,Azure,Ivory,Ore,Cyan,Tire},TEXT("RMTraining/armor_plate.bin"),Team*4,false);
             const FName Tag(*FString::Printf(TEXT("RMUE:%d"),1+21*Team));
             AActor* Chassis=nullptr;
             for (TActorIterator<AActor> It(World);It;++It)
                 if (It->ActorHasTag(Tag)) { Chassis=*It;break; }
             if (!Chassis || !Armor) continue;
-            const FVector CentersHeavy[]={FVector(31,0,10.5),FVector(0,-28.5,10.5),FVector(-31,0,10.5),FVector(0,28.5,10.5)};
+            const FVector CentersHeavy[]={FVector(27.7459,-.1602,10.5982),FVector(-.0076,-21.8147,8.1982),FVector(-27.6076,-.2148,10.5982),FVector(-.0076,21.3852,8.1982)};
             const FVector CentersEngineer[]={FVector(34.5,6,0),FVector(0,6,30.5),FVector(-30.7,6,0),FVector(0,6,-30.5)};
-            const FVector NormalsHeavy[]={FVector(1,0,0),FVector(0,-1,0),FVector(-1,0,0),FVector(0,1,0)};
+            const FVector NormalsHeavy[]={FVector(.965924,0,.258825),FVector(0,-.965924,.258825),FVector(-.965926,0,.258818),FVector(0,.965926,.258818)};
             const FVector NormalsEngineer[]={FVector(1,0,0),FVector(0,0,1),FVector(-1,0,0),FVector(0,0,-1)};
             for (int i=0;i<4;++i)
             {
                 const FVector Center=Heavy?CentersHeavy[i]:CentersEngineer[i];
                 const FVector N=Heavy?NormalsHeavy[i]:NormalsEngineer[i];
                 const FRotator Rot=FRotationMatrix::MakeFromXZ(N,Heavy?FVector::UpVector:FVector(0,1,0)).Rotator();
-                auto* Plate=Spawn(Armor,0,Steel,FVector(.018,.145,.065),FVector::ZeroVector);
+                const FName PlateTag(*FString::Printf(TEXT("RMUE:%d"),120+Team*4+i));
+                AActor* Plate=nullptr;
+                for (TActorIterator<AActor> It(World);It;++It)
+                    if (It->ActorHasTag(PlateTag)) { Plate=*It;break; }
+                if (!Plate) continue;
+                Plate->Tags.Remove(PlateTag);
                 Plate->AttachToActor(Chassis,FAttachmentTransformRules::KeepRelativeTransform);
                 Plate->SetActorRelativeLocation(Center);
                 Plate->SetActorRelativeRotation(Rot);
+                auto* Number=NewObject<UTextRenderComponent>(Plate);
+                Number->SetupAttachment(Plate->GetRootComponent());
+                Number->SetRelativeLocation(FVector(.15,0,0));
+                Number->SetHorizontalAlignment(EHTA_Center);
+                Number->SetVerticalAlignment(EVRTA_TextCenter);
+                Number->SetWorldSize(10.5f);
+                Number->SetText(FText::FromString(Heavy?TEXT("1"):TEXT("2")));
+                Number->SetTextRenderColor(FColor(240,240,235));
+                Number->SetCastShadow(false);
+                Plate->AddInstanceComponent(Number);
+                Number->RegisterComponent();
                 for (int Strip : {-1,1})
                 {
-                    auto* Light=Spawn(Armor,0,Team?Azure:Scarlet,FVector(.008,.013,.054),FVector::ZeroVector);
+                    auto* Light=Spawn(Armor,0,Team?Azure:Scarlet,FVector(.008,.012,.092),FVector::ZeroVector);
                     Light->AttachToActor(Chassis,FAttachmentTransformRules::KeepRelativeTransform);
-                    Light->SetActorRelativeLocation(Center+Rot.RotateVector(FVector(1.1,Strip*6.2,0)));
+                    Light->SetActorRelativeLocation(Center+Rot.RotateVector(FVector(.35,Strip*6.35,0)));
                     Light->SetActorRelativeRotation(Rot);
                     Light->GetStaticMeshComponent()->SetCastShadow(false);
                     Light->Tags.Add(FName(*FString::Printf(TEXT("RMARMOR:%d"),Team*4+i)));
@@ -431,9 +449,9 @@ void ARMUeOverlay::DrawHUD()
             LeftKeys[5]=TEXT("1 / 2 [ ]"); LeftInfo[5]=TEXT("Yaw / pitch and jog");
             LeftInfo[6]=TEXT("Center turret");
         }
-        const TCHAR* RightKeys[]={TEXT("V / M"),TEXT("TAB"),TEXT("F / SHIFT+F"),TEXT("C"),TEXT("B / N / U"),TEXT("ENTER / T"),TEXT("SHIFT+U")};
+        const TCHAR* RightKeys[]={TEXT("V / M"),TEXT("TAB"),TEXT("F / SHIFT+F"),TEXT("C"),TEXT("B / N / U"),TEXT("ENTER / T"),TEXT("SHIFT+U / I")};
         const TCHAR* RightInfo[]={TEXT("Camera / field view"),TEXT("Select team"),TEXT("Technology core / level"),TEXT("Confirm seated assembly"),
-            TEXT("Armor / outpost / release"),TEXT("Start / reset"),TEXT("Preview mechanism step")};
+            TEXT("Armor / outpost / release"),TEXT("Start / reset"),TEXT("Preview / buy revive")};
         for (int i=0;i<7;++i)
         {
             const float Row=Y-140*S+i*48*S;
@@ -463,7 +481,7 @@ void ARMUeOverlay::DrawHUD()
         DrawRect(Dim,Lx,40*S,238*S,4*S);
         DrawRect(C,Lx,40*S,238*S*FMath::Clamp(float(State->Health[i])/FMath::Max(1,State->MaxHealth[i]),0.f,1.f),4*S);
         Text(FString::Printf(TEXT("BASE %d  POST %d"),State->BaseHealth[i],State->PostHealth[i]),Lx,49*S,White,.76f*S);
-        Text(FString::Printf(TEXT("DMG %d   K %d   CTRL %d"),State->Damage[i],State->Kills[i],State->ControlScore[i]),Lx,65*S,Dim,.73f*S);
+        Text(FString::Printf(TEXT("DMG %d  K %d  CTRL %d  $%d"),State->Damage[i],State->Kills[i],State->ControlScore[i],State->Coins[i]),Lx,65*S,Dim,.73f*S);
     }
     Text(P->IsHeavyVehicle()?FString::Printf(TEXT("HITS %d"),State->Hits[0]):FString::Printf(TEXT("CELLS %d/6"),(Flags>>6)&7),X,58*S,Gold,.76f*S,true);
     if (State->MatchResult>=0)
@@ -482,7 +500,7 @@ void ARMUeOverlay::DrawHUD()
     Text(P->IsHeavyVehicle()?FString::Printf(TEXT("YAW %+.1f   PITCH %+.1f"),State->JointAngle[0],State->JointAngle[1]):
         FString::Printf(TEXT("J%d   %+.1f deg     %s"),P->GetJoint(),State->JointAngle[P->GetJoint()-1],Flags&1024?TEXT("OPEN"):TEXT("CLOSED")),L+12*S,Top+37*S,Dim,.85f*S);
     Text(P->IsHeavyVehicle()?FString::Printf(TEXT("HEAT %d/300  %s  SHOTS %d"),State->Heat[0],State->bOverheated[0]?TEXT("LOCK"):TEXT(""),State->Shots[0]):
-         FString::Printf(TEXT("CORE L%d  %d%%   %s"),(Flags>>14)&3,State->Progress,
+         FString::Printf(TEXT("CORE L%d  %d%%   %s"),State->CoreLevel[Team],State->Progress,
          Flags&2048?TEXT("BASE OPENING"):Flags&4?TEXT("BASE OPEN"):TEXT("BASE CLOSED")),
          L+12*S,Top+62*S,Gold,.77f*S);
     if (Flags&8192)
@@ -498,7 +516,7 @@ void ARMUeOverlay::DrawHUD()
           Flags&8?TEXT("OUTPOST STOPPED"):TEXT("N  STOP POST"),Flags&32?TEXT("RUNE ACTIVE"):Flags&512?TEXT("SPACE  BIG RUNE"):TEXT("SMALL RUNE"));
     if (P->ViewIndex==8 && State->CorePhase>0 && State->AssemblyStage<2)
     {
-        const int Level=(Flags>>14)&3;
+        const int Level=State->CoreLevel[Team];
         const int Phase=State->CorePhase;
         const int Limit=Level==3?3:Level==2?1:0;
         const TCHAR* Stage=Phase>Limit?TEXT("RECOVER"):Phase==3?TEXT("Q  +30 DEG"):
@@ -510,17 +528,28 @@ void ARMUeOverlay::DrawHUD()
         Info=State->TrainingCellState&2?TEXT("TRAINING CELL HELD   /   OPEN GRIP TO RELEASE"):TEXT("TRAINING CELL RELEASED   /   P  RESPAWN");
     }
     const int Assembly=State->AssemblyStage;
-    const int Level=(Flags>>14)&3;
+    const int Level=State->CoreLevel[Team];
     if (Assembly==1 && State->CorePhase==0)
-        Info=FString::Printf(TEXT("ALIGN SOCKET   /   INSERT %d / 100 MM"),State->AssemblyDepth);
-    if (Assembly==2) Info=Level==1?TEXT("SEATED   /   G RELEASE   C CONFIRM"):TEXT("SEATED   /   LIFT CELL 150 MM");
+        Info=State->SocketOffset[Team]<0?FString::Printf(TEXT("ALIGN SOCKET  /  INSERT %d / 100 MM"),State->AssemblyDepth):
+            FString::Printf(TEXT("INSERT %d/100 MM   OFFSET %.1f MM   ANG %.1f DEG"),State->AssemblyDepth,State->SocketOffset[Team],State->SocketAngle[Team]);
+    if (Assembly==2) Info=Level==1?TEXT("SEATED   /   G RELEASE   C CONFIRM"):FString::Printf(TEXT("SEATED   /   LIFT CELL %d MM"),State->bCompetition?100:150);
     if (Assembly==3) Info=Level==2?TEXT("LIFT COMPLETE   /   G RELEASE   C CONFIRM"):TEXT("LIFT COMPLETE   /   FLIP P UP 90 DEG");
-    if (Assembly==4) Info=TEXT("P COMPLETE   /   SWEEP Q TO +30 DEG");
+    if (Assembly==4) Info=FString::Printf(TEXT("P COMPLETE   /   SWEEP Q TO %+.0f DEG"),State->CoreGoal[Team]);
     if (Assembly==5) Info=TEXT("ALIGNED   /   HOLD 2S   G RELEASE   C CONFIRM");
     if (Assembly==6) Info=TEXT("ASSEMBLY ACCEPTED   /   RECOVERING CELL");
     if (Assembly==7) Info=FString::Printf(TEXT("ASSEMBLY SUCCESS   /   COMPLETED %d"),State->AssemblyCount);
     if (Assembly==8) Info=TEXT("CELL REMOVED   /   RETRY INSERTION");
     if (State->bAssemblyRejected) Info=TEXT("NOT READY   /   COMPLETE REQUIRED STEP AND RELEASE GRIP");
+    if (State->SyncOwner>=0)
+    {
+        Panel(X-185*S,121*S,370*S,34*S,Ink,Gold);
+        const FString Countdown=State->SyncStep>0?FString::Printf(TEXT("STEP %d / %.1fS"),State->SyncStep,State->SyncLeft):FString::Printf(TEXT("%.1fS"),State->SyncLeft);
+        Text(State->bSyncFailed?TEXT("L4 FAILED / RECOVERING"):FString::Printf(TEXT("L4  %s   BLUE %s   RED %s"),*Countdown,
+            State->bSyncConfirmed[0]?TEXT("OK"):TEXT("PENDING"),State->bSyncConfirmed[1]?TEXT("OK"):TEXT("PENDING")),X,129*S,State->bSyncFailed?Red:Gold,.9f*S,true);
+    }
+    if (State->Health[0]<=0)
+        Info=FString::Printf(TEXT("DESTROYED  /  REVIVE %.1f  /  I BUY REVIVE $%d"),State->ReviveLeft[0],State->ReviveCost[0]);
+    else if (State->bWeak[0]) Info=TEXT("REVIVED  /  RETURN TO FRIENDLY GAIN ZONE");
     Text(Info,X,H-54*S,Assembly==8||State->bAssemblyRejected?Red:Mint,.81f*S,true);
     const float MW=224*S,MH=128*S, MX=W-MW-24*S, MY=H-MH-24*S;
     Panel(MX,MY,MW,MH,Ink,Blue);

@@ -26,6 +26,7 @@ export/*.glb
 export/
 ue/RMUe/Content/RMTraining/field25.bin
 ue/RMUe/Content/RMTraining/heavy_vehicle.bin
+ue/RMUe/Content/RMTraining/armor_plate.bin
 ue/RMUe/Content/Developers/
 ue/RMUe/Content/Collections/
 ue/RMUe/Config/*.bak*

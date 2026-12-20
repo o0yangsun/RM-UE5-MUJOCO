@@ -40,7 +40,7 @@ def check():
                 t = stamp/1e6
                 bodies=parts.setdefault(seq,{})
                 bodies.update({i:(flags,pos) for i,flags,pos,_ in wire.decode_bodies(packet)})
-                if len(bodies)!=71:
+                if len(bodies)!=76:
                     continue
                 del parts[seq]
                 flags,pos = bodies[1]

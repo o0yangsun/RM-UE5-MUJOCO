@@ -63,6 +63,7 @@ def main() -> int:
     ap.add_argument("--player-vehicle",default="engineer_v27")
     ap.add_argument("--opponent-vehicle",default="engineer_v27")
     ap.add_argument("--opponent-mode",choices=("patrol","stationary"),default="patrol")
+    ap.add_argument("--competition",action="store_true",help="enforce competition core level unlock timing")
     args = ap.parse_args()
 
     training = None
@@ -113,7 +114,7 @@ def main() -> int:
         import car_control as CC
 
         if args.practice:
-            training = practice.Round(model,data,args.opponent_mode)
+            training = practice.Round(model,data,args.opponent_mode,args.competition)
             car = training.player
             if car.heavy: cur_joints=[0.]*6
         else:
@@ -201,7 +202,7 @@ def main() -> int:
                 if training:
                     resetting = bool(cur_keys & 128)
                     if resetting and not reset_down:
-                        training = practice.Round(model,data,args.opponent_mode)
+                        training = practice.Round(model,data,args.opponent_mode,args.competition)
                         car = training.player
                     reset_down = resetting
                     if resetting:

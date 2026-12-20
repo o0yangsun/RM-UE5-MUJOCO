@@ -70,6 +70,7 @@ private:
     void ToggleGrip();
     void FieldView();
     void Core() { PressedSinceSend |= 256; }
+    void BuyRevive() { PressedSinceSend |= 1<<19; }
     void ActivateRune() { PressedSinceSend |= 512; }
     void Armor() { PressedSinceSend |= 1024; }
     void StopPost() { PressedSinceSend |= 2048; }

@@ -31,10 +31,11 @@ def referee_check(r,d):
     assert not referee.strike(d,0,base,-normal*16.,face)
     r.field.base[0]=1.
     referee.post_owner[1]=0
+    referee.zone_control[0][1]=0
     assert referee.strike(d,0,base,-normal*16.,face)
     assert referee.base_hp[1]==9800
     r.field.level[0]=3
-    r.field.completed[0]=1
+    r.field.record_completion(0,3)
     referee.update(d)
     assert referee.max_hp[1]==400 and referee.defense[1]==.25 and referee.income[1]==20
     r.field.started=d.time-420

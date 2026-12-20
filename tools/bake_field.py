@@ -5,10 +5,11 @@ from pathlib import Path
 import struct
 import sys
 import os
+import time
 from collections import defaultdict
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'bridge'))
-from field_layout import FRAME,ORIGINS,TRAIN_CELL
+from field_layout import FRAME,ORIGINS,TRAIN_CELL,NORMAL
 from indexed_mesh import indexed
 import numpy as np
 def read(i):
@@ -129,13 +130,30 @@ def main():
             if k>=200:
                 side,segment=divmod(k-200,38)
                 origin=ORIGINS[72+side if segment==37 else 52+3*side]
-            v=((tri.reshape(-1,3)-origin)*[100,-100,100]).astype('<f4')
+            local=tri.reshape(-1,3)-origin
+            if 58<=k<=69 or k==TRAIN_CELL:
+                # Widen only the socket's inner lip/bore; keep the external
+                # flange profile, gripping waist and closed end unchanged.
+                axis=NORMAL[k]
+                axial=local@axis
+                radial=local-axial[:,None]*axis
+                radius=np.linalg.norm(radial,axis=1)
+                mouth=(axial<-.025)&(radius>.014)&(radius<.026)
+                local[mouth]=axial[mouth,None]*axis+radial[mouth]*(.026/radius[mouth,None])
+            v=(local*[100,-100,100]).astype('<f4')
             verts,indices=indexed(v)
             fp.write(struct.pack('<IIII',k,m,len(verts),len(indices)))
             verts.tofile(fp)
             indices.tofile(fp)
         assert count==0
-    out.with_suffix('.tmp').replace(out)
+    for attempt in range(5):
+        try:
+            out.with_suffix('.tmp').replace(out)
+            break
+        except PermissionError:
+            if attempt==4:
+                raise
+            time.sleep(.5)
     print(out,out.stat().st_size,len(batches))
 if __name__=='__main__':
     main()

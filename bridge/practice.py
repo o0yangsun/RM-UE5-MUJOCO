@@ -111,7 +111,7 @@ class TrainingCell:
 
 class Round:
     """Two vehicles, the actual field mechanisms and a seven-minute clock."""
-    def __init__(self, model, data,opponent_mode="patrol"):
+    def __init__(self, model, data,opponent_mode="patrol",competition=False):
         stamp=data.time
         mj.mj_resetData(model,data)
         data.time=stamp
@@ -120,18 +120,35 @@ class Round:
         self.opponent_mode=opponent_mode
         for driver in (self.player,self.bot):
             driver.reset_pose(data)
-        self.field=Field(model,data)
+        self.field=Field(model,data,competition)
         self.referee=Referee(model,self.field,(self.player,self.bot))
         self.training_cell=None if self.player.heavy else TrainingCell(model,data)
         self.projectiles=ProjectilePool(model,data,self.referee,0) if self.player.heavy else None
         self.opponent_projectiles=ProjectilePool(model,data,self.referee,1) if self.bot.heavy else None
         self.pools=[p for p in (self.projectiles,self.opponent_projectiles) if p is not None]
         self.flags={}
+        self.last_keys=0
+        self.last_assembly_presence=data.time
         mj.mj_forward(model,data)
 
     def control(self,data,keys,joints,connected=True,grip=None):
+        if connected and keys&(1<<19) and not self.last_keys&(1<<19):
+            self.referee.buy_revive(0,data.time)
+        self.last_keys=keys
         if self.referee.result<0:
-            self.field.step(data,keys if connected else keys&64)
+            field_keys=keys if connected else keys&64
+            if self.field.competition and not self.referee.alive(0):
+                field_keys&=64|Field.TEAM
+            if self.field.competition:
+                owner=self.field.sync_owner if self.field.sync_owner is not None else 1
+                near=np.linalg.norm(data.xpos[self.player.base,:2]-data.xpos[self.field.pins[owner],:2])<1.45
+                if near:
+                    self.last_assembly_presence=data.time
+                elif not self.field.target[owner]:
+                    field_keys&=~Field.CORE
+                elif data.time-self.last_assembly_presence>=15. and self.field.stage[owner]!=self.field.RECOVERING:
+                    self.field.abort_at[owner]=data.time
+            self.field.step(data,field_keys)
         if self.training_cell and self.training_cell.visible and not self.training_cell.held and data.eq_active[self.training_cell.park]:
             self.training_cell.visible=False
         self.referee.update(data)
@@ -139,12 +156,20 @@ class Round:
             self.bot.auto(data)
         else:
             self.bot.drive(data,0.,0.,0.)
-        allowed=self.referee.alive(0) and self.field.left>0
-        self.player.apply(data,keys if allowed else 0,joints if allowed else self.player.held_targets(data),grip)
+        alive=self.referee.alive(0) and self.field.left>0
+        allowed=alive or self.referee.result<0 and data.time<self.referee.disengage_until[0]
+        drive_keys=keys if allowed else 0
+        if alive and data.time<self.referee.boost_until[0]:
+            drive_keys|=cc.KEY_SPRINT
+        self.player.apply(data,drive_keys,joints if allowed else self.player.held_targets(data),grip)
         if self.training_cell:
-            self.training_cell.step(data,keys if connected and allowed else 0,self.player.grip_target,self.field.is_attached(TRAIN_CELL))
+            if not allowed and self.training_cell.held:
+                data.eq_active[self.training_cell.weld]=0
+                self.training_cell.held=False
+                self.training_cell.release_clear_until=data.time+.18
+            self.training_cell.step(data,keys if connected and alive else 0,self.player.grip_target,self.field.is_attached(TRAIN_CELL))
         if self.projectiles:
-            self.projectiles.step(data,keys if connected and allowed else 0)
+            self.projectiles.step(data,keys if connected and alive else 0)
         if self.opponent_projectiles:
             fire=0
             if self.opponent_mode=="patrol" and self.field.started is not None and self.referee.alive(1) and self.referee.alive(0):
@@ -159,11 +184,13 @@ class Round:
         model=self.player.model
         flying=any(pool.active for pool in self.pools)
         holding=self.training_cell is not None and self.training_cell.held
+        assembling=any(k is not None for k in self.field.mounted) or any(
+            self.field.target[side] and self.field.radial_error[side]>=0 for side in range(2))
         original_step=model.opt.timestep
         # Keep the control/publish interval unchanged while avoiding numerical
         # oscillations of the grasp weld near extreme folded-wrist angles.
         odd_short_interval=original_step==.002 and nsub%2!=0
-        model.opt.timestep=.002 if flying or holding or odd_short_interval else .004
+        model.opt.timestep=.002 if flying or holding or assembling or odd_short_interval else .004
         steps=round(nsub*original_step/model.opt.timestep)
         try:
             if not flying:
@@ -273,6 +300,9 @@ def proxy_robot(index,vehicle=None):
     profile,path=resolve_vehicle(vehicle,"opponent" if index else "player")
     xml = ET.parse(path).getroot()
     if profile["layout"]=="heavy_42mm":
+        # Leave space for the four actual inclined armor faces. A larger
+        # chassis proxy would intercept a shot before the CAD strike surface.
+        xml.find('.//geom[@name="chassis"]').set("size",".24 .17 .114")
         for geom in xml.find("worldbody").iter("geom"):
             geom.set("contype",str(2<<index))
             geom.set("conaffinity",str(1|8|(4>>index)))
@@ -300,6 +330,13 @@ def proxy_robot(index,vehicle=None):
                           size=".007 .018 .018" if up else ".018 .007 .018",
                           friction="1.45 .008 .0003", condim="4", priority="6",
                           solref=".009 1", group="3")
+        elif body.get("name")=="Link_6" and boxes:
+            # The wrist includes a narrow stereo camera bracket spanning X.
+            # Its overall AABB filled the open space under the camera and
+            # hit the central platform lip while the real gripper was clear.
+            for i,(lo,hi) in enumerate(zip(boxes[::2],boxes[1::2])):
+                ET.SubElement(body,"geom",name=f"wrist_collision_{i}",type="box",
+                              pos=" ".join(map(str,(lo+hi)/2)),size=" ".join(map(str,(hi-lo)/2)),group="3")
         elif boxes:
             lo, hi = np.min(boxes, axis=0), np.max(boxes, axis=0)
             ET.SubElement(body, "geom", type="box", pos=" ".join(map(str, (hi+lo)/2)),

@@ -25,8 +25,8 @@ def cell_shell(k,n):
     # and the closed end flange 48 mm. Model these separately so the
     # gripper can actually fit around the middle of the energy unit.
     sections=(
-        ("mouth",.030,.011,.010,-.059,.014),
-        ("waist",.026,.0065,.0075,0.,.046),
+        ("mouth",.034,.007,.009,-.059,.014),
+        ("waist",.030,.004,.0085,0.,.046),
     )
     for name,radius,radial_half,tangent_half,z,length_half in sections:
         for i in range(12):
@@ -53,13 +53,14 @@ def core_mechanics(side):
       <inertial pos="0 0 0" mass=".65" diaginertia=".003 .003 .003"/>
       <geom type="box" pos="{vec(-.025*n)}" size=".02 .05 .055" euler="0 0 {-math.pi/4}" contype="{contact}" conaffinity="6"/>
       <body name="disk{side}" gravcomp="1">
-        <joint name="rotateq{side}" type="hinge" axis="{vec(n)}" range="-.70 .70" limited="true" damping=".025" armature=".001"/>
+        <joint name="rotateq{side}" type="hinge" axis="{vec(n)}" range="{-math.pi/2} {math.pi/2}" limited="true" damping=".025" armature=".001"/>
         <inertial pos="0 0 0" mass=".25" diaginertia=".002 .002 .002"/>
         <body name="part{72+side}" gravcomp="1">
           <joint name="rotatep{side}" type="hinge" axis="{vec(p_axis)}" range="0 {math.pi/2}" limited="true" damping=".06" armature=".001"/>
           <inertial pos="{vec(.04*n)}" mass=".35" diaginertia=".0015 .0015 .0015"/>
           <geom type="box" size=".012 .047 .047" euler="0 0 {-math.pi/4}" contype="{contact}" conaffinity="6"/>
-          <geom name="assemblypin{side}" type="cylinder" fromto="{vec(.012*n)} {vec(tip)}" size="{PIN_RADIUS}" contype="{contact}" conaffinity="6" friction=".8 .006 .001"/>
+          <geom name="assemblypin{side}" type="cylinder" fromto="{vec(.012*n)} {vec(tip-.010*n)}" size="{PIN_RADIUS}" contype="{contact}" conaffinity="6" friction=".35 .006 .001"/>
+          <geom name="assemblytip{side}" type="sphere" pos="{vec(tip-.014*n)}" size=".014" contype="{contact}" conaffinity="6" friction=".35 .006 .001"/>
         </body>
       </body>
     </body>'''
@@ -155,9 +156,14 @@ CORE_LEVELS={
     # The reference footage shows L3 moving to E≈(-112,160,641) mm
     # before reaching its final insertion pose. The final sampled posture
     # uses a modest tilt and roll, with E in the rulebook's allowed range.
-    3:np.array([.115,-.04,-.12,-8.,12.,-10.]),
+    # Within the rulebook's allowed E range. Raise and advance the socket
+    # slightly so the wrist/camera can clear the real high-ground lip.
+    3:np.array([.19,-.04,-.10,-8.,12.,-10.]),
 }
-CORE_LIFT={1:0.,2:.15,3:.15}
+# The paired posture leaves space for the adjacent face while retaining
+# the same rulebook coordinate range as level three.
+CORE_LEVELS[4]=np.array([.19,-.08,-.10,-8.,0.,-10.])
+CORE_LIFT={1:0.,2:.15,3:.15,4:.15}
 CORE_RECOVERY=np.array([.02,0.,-.035,0.,-65.,0.])
 
 
@@ -195,12 +201,23 @@ def arm_pose(side,parameters):
     joint=s+t*u+math.sqrt(L1**2-t*t)*elbow_dir/np.linalg.norm(elbow_dir)
     return [(goal,rot),(s,align(e-s,joint-s)),(joint,align(w-e,tip-joint))]
 
+
+def paired_core_pose(owner):
+    other=1-owner
+    basis=FRAME@np.diag([1-2*owner,1-2*owner,1])
+    reverse=FRAME@np.diag([2*owner-1,2*owner-1,1])
+    tip=PEG[owner]+basis@CORE_LEVELS[4][:3]
+    other_tip=tip+basis@np.array([0.,-.40,0.])
+    yaw,pitch,roll=CORE_LEVELS[4][3:]
+    return np.r_[reverse.T@(other_tip-PEG[other]),[180.+yaw,-pitch,-roll]]
+
 class Field:
     CORE,RUNE,BASE,STOP,TEAM,RELEASE,START=256,512,1024,2048,4096,8192,16384
     CONFIRM=1<<17
     IDLE,READY,INSERTED,LIFTED,FLIPPED,ALIGNED,RECOVERING,SUCCESS,FAILED=range(9)
-    def __init__(self,m,d):
+    def __init__(self,m,d,competition=False):
         self.model=m
+        self.competition=competition
         self.mocap={k:m.body(f"field/part{k}").mocapid[0] for k in range(43,58)}
         self.locks=[m.equality(f"field/lock{k}").id for k in range(58,70)]
         self.cell_bodies=[m.body(f"field/part{k}").id for k in range(58,70)]
@@ -217,7 +234,19 @@ class Field:
         self.mounted=[None,None]
         self.stage=[self.IDLE,self.IDLE]
         self.depth=[0.,0.]
+        self.radial_error=[-1.,-1.]
+        self.angle_error=[0.,0.]
         self.completed=[0,0]
+        self.completed_levels=[set(),set()]
+        self.events=[]
+        self.sync_owner=None
+        self.sync_deadline=None
+        self.sync_confirmed=[False,False]
+        self.sync_step_times=[{},{}]
+        self.sync_failed=False
+        self.sync_recovering=False
+        self.abort_at=[None,None]
+        self.q_goal=[Q_GOAL,Q_GOAL]
         self.eligible=[set(),set()]
         self.seat_time=[None,None]
         self.align_time=[None,None]
@@ -235,7 +264,7 @@ class Field:
         self.open=[False,False]
         self.stop=[False,False]
         self.post=[0.,0.]
-        self.side=0
+        self.side=1 if self.competition else 0
         self.angle=0.
         self.active=-100.
         self.sign=random.choice([-1,1])
@@ -273,6 +302,114 @@ class Field:
 
     def is_attached(self,k):
         return k in self.mounted
+
+    def available_level(self,side):
+        if not self.competition:
+            return 4 if 4 not in self.completed_levels[side] else 3
+        elapsed=420-self.left
+        unlocked=1
+        while unlocked<min(4,1+elapsed//60) and unlocked in self.completed_levels[side]:
+            unlocked+=1
+        return min(unlocked,3) if 4 in self.completed_levels[side] else unlocked
+
+    def lift_distance(self,level):
+        return .10 if self.competition and level>=2 else CORE_LIFT[level]
+
+    def begin_sync(self,side):
+        other=1-side
+        if self.target[other] or self.motion[other]<1 or self.mounted[other] is not None or 4 in self.completed_levels[side]:
+            return False
+        self.sync_owner=side
+        self.sync_deadline=None
+        self.sync_confirmed=[False,False]
+        self.sync_step_times=[{},{}]
+        self.sync_failed=False
+        self.sync_recovering=False
+        pair=paired_core_pose(side)
+        for j,pose in ((side,CORE_LEVELS[4]),(other,pair)):
+            self.level[j]=4
+            self.target[j]=True
+            self.stage[j]=self.IDLE
+            self.phase[j]=0
+            self.depth[j]=0.
+            self.eligible[j].clear()
+            self.q_goal[j]=math.radians(random.choice((-30,30)))
+            self.command_slide(j,[0,0,0])
+            self.command_core(j,pose)
+        return True
+
+    def record_completion(self,side,level):
+        self.completed[side]+=1
+        self.completed_levels[side].add(level)
+        self.events.append((side,level))
+
+    def recover(self,d,side):
+        self.stage[side]=self.RECOVERING
+        self.slide_pose[side]=d.qpos[self.axis_q[side]]*[1.,180/math.pi,180/math.pi]
+        self.command_slide(side,[0,0,0])
+        self.command_core(side,CORE_RECOVERY)
+
+    def assembly_valid(self,d,side):
+        k=self.mounted[side]
+        if k is None:
+            return False
+        depth,radial,entry,cosine=self.insertion(d,side,k)
+        lift,p,q=d.qpos[self.axis_q[side]]
+        level=self.level[side]
+        required=(self.INSERTED,self.LIFTED,self.ALIGNED,self.ALIGNED)[level-1]
+        return (self.stage[side]>=required and self.stage[side]<=self.ALIGNED and
+                depth>=INSERT_DEPTH-.004 and radial<.007 and entry<.007 and cosine>.99 and
+                (level==1 or lift>=self.lift_distance(level)-.005) and
+                (level<3 or p>=math.radians(87) and abs(q-self.q_goal[side])<math.radians(2.5)))
+
+    def update_sync(self,d):
+        if self.sync_owner is None:
+            return
+        if self.sync_recovering:
+            if all(not target for target in self.target) and all(v>=1 for v in self.motion):
+                self.sync_owner=None
+                self.sync_deadline=None
+                self.sync_confirmed=[False,False]
+                self.sync_step_times=[{},{}]
+                self.sync_recovering=False
+                self.level=[3,3]
+                self.q_goal=[Q_GOAL,Q_GOAL]
+                if self.competition:
+                    self.side=1
+            return
+        if self.sync_deadline is None and all(v>=1 for v in self.motion):
+            self.sync_deadline=d.time+45.
+        if self.sync_deadline is None:
+            return
+        # Rulebook p.88: both halves must finish steps 2, 3, 5 and 6
+        # within five seconds of each other. P flip alone has no such window.
+        for side in range(2):
+            stage=self.stage[side]
+            if self.INSERTED<=stage<=self.ALIGNED:
+                for step,threshold in ((2,self.INSERTED),(3,self.LIFTED),(5,self.ALIGNED)):
+                    if stage>=threshold:
+                        self.sync_step_times[side].setdefault(step,d.time)
+            if self.sync_confirmed[side]:
+                self.sync_step_times[side].setdefault(6,d.time)
+        expired=d.time>=self.sync_deadline
+        for step in (2,3,5,6):
+            times=[self.sync_step_times[j].get(step) for j in range(2)]
+            if all(t is not None for t in times):
+                expired|=abs(times[0]-times[1])>5.
+            elif any(t is not None for t in times):
+                expired|=d.time-next(t for t in times if t is not None)>5.
+        if all(self.sync_confirmed) and not all(self.assembly_valid(d,j) for j in range(2)):
+            expired=True
+        if expired:
+            self.sync_failed=True
+            for side in range(2):
+                self.recover(d,side)
+            self.sync_recovering=True
+        elif all(self.sync_confirmed):
+            self.record_completion(self.sync_owner,4)
+            for side in range(2):
+                self.recover(d,side)
+            self.sync_recovering=True
 
     def insertion(self,d,side,k):
         """Depth and radial errors at the actual socket opening and pin tip."""
@@ -367,6 +504,8 @@ class Field:
                 return
             self.stage[side]=self.READY
             self.depth[side]=0.
+            self.radial_error[side]=-1.
+            nearest=.35
             for k,b in self.cells.items():
                 if k in self.consumed or self.is_attached(k):
                     continue
@@ -374,20 +513,27 @@ class Field:
                     continue
                 if k==TRAIN_CELL and d.eq_active[self.model.equality("field/train_park").id]:
                     continue
-                if np.linalg.norm(d.xpos[b]-d.xpos[self.pins[side]])>.35:
+                distance=np.linalg.norm(d.xpos[b]-d.xpos[self.pins[side]])
+                if distance>.35:
                     self.eligible[side].add(k)
                     continue
                 depth,radial,entry,cosine=self.insertion(d,side,k)
+                if distance<nearest:
+                    nearest=distance
+                    self.radial_error[side]=max(radial,entry)*1000
+                    self.angle_error[side]=math.degrees(math.acos(np.clip(cosine,-1.,1.)))
                 if depth<.025 or radial>.045 or cosine<.9:
                     self.eligible[side].add(k)
                 if cosine>.95 and radial<.035 and entry<.035:
                     self.depth[side]=max(self.depth[side],depth)
-                if k in self.eligible[side] and INSERT_DEPTH<=depth<=.118 and radial<.0035 and entry<.0035 and cosine>math.cos(math.radians(5)):
+                if k in self.eligible[side] and INSERT_DEPTH<=depth<=.118 and radial<.006 and entry<.006 and cosine>math.cos(math.radians(7)):
                     self.attach_cell(d,side,k)
                     break
             return
         depth,radial,entry,cosine=self.insertion(d,side,k)
         self.depth[side]=max(0.,depth)
+        self.radial_error[side]=max(radial,entry)*1000
+        self.angle_error[side]=math.degrees(math.acos(np.clip(cosine,-1.,1.)))
         # The magnetic seat retains the cell until an actual axial extraction
         # load is sustained. Do not trigger it on the first constraint solve.
         if d.time-self.seat_time[side]>.15 and self.mount_force(d,side,k)>10.:
@@ -402,6 +548,9 @@ class Field:
             geoms=slice(self.model.body_geomadr[body],self.model.body_geomadr[body]+self.model.body_geomnum[body])
             self.model.geom_conaffinity[geoms]|=PIN_CONTACT_BITS[side]
             self.mounted[side]=None
+            self.sync_confirmed[side]=False
+            if self.sync_owner is not None:
+                self.sync_deadline=d.time
             self.stage[side]=self.FAILED
             self.failed_until[side]=d.time+.6
             self.eligible[side].clear()
@@ -410,12 +559,12 @@ class Field:
             return
         lift,p,q=d.qpos[self.axis_q[side]]
         level=self.level[side]
-        if level>=2 and lift>=CORE_LIFT[level]-.004:
+        if level>=2 and lift>=self.lift_distance(level)-.004:
             self.stage[side]=max(self.stage[side],self.LIFTED)
-        if level==3 and self.stage[side]>=self.LIFTED and p>=math.radians(88):
+        if level>=3 and self.stage[side]>=self.LIFTED and p>=math.radians(88):
             self.stage[side]=max(self.stage[side],self.FLIPPED)
-        if level==3 and self.stage[side]>=self.FLIPPED:
-            if abs(q-Q_GOAL)<math.radians(2):
+        if level>=3 and self.stage[side]>=self.FLIPPED:
+            if abs(q-self.q_goal[side])<math.radians(2.5):
                 if self.align_time[side] is None:
                     self.align_time[side]=d.time
                 if d.time-self.align_time[side]>=.4:
@@ -423,18 +572,15 @@ class Field:
             else:
                 self.align_time[side]=None
                 self.stage[side]=self.FLIPPED
-        required=(self.INSERTED,self.LIFTED,self.ALIGNED)[level-1]
-        # Confirmation must reflect the current measured pose, and an open
-        # gripper leaves the fixture free to recover without dragging the arm.
-        seated=depth>=INSERT_DEPTH-.004 and radial<.005 and entry<.005 and cosine>.99
-        lifted=level==1 or lift>=CORE_LIFT[level]-.005
-        rotated=level<3 or (p>=math.radians(87) and abs(q-Q_GOAL)<math.radians(2))
-        if confirm and grip_open and self.stage[side]>=required and seated and lifted and rotated:
-            self.completed[side]+=1
-            self.stage[side]=self.RECOVERING
-            self.slide_pose[side]=d.qpos[self.axis_q[side]]*[1.,180/math.pi,180/math.pi]
-            self.command_slide(side,[0,0,0])
-            self.command_core(side,CORE_RECOVERY)
+        # Confirm only from the measured pose, with an open gripper so the
+        # fixture can recover without dragging the arm.
+        if confirm and grip_open and self.assembly_valid(d,side):
+            if level==4:
+                if self.sync_deadline is not None and d.time<self.sync_deadline:
+                    self.sync_confirmed[side]=True
+            else:
+                self.record_completion(side,level)
+                self.recover(d,side)
         elif confirm:
             self.confirm_block_until[side]=d.time+1.
 
@@ -447,14 +593,14 @@ class Field:
         stage=self.stage[side]
         if self.mounted[side] is not None and stage!=self.RECOVERING:
             level=self.level[side]
-            target=np.array([CORE_LIFT[level] if stage>=self.LIFTED else 0.,math.pi/2 if stage>=self.FLIPPED else 0.,Q_GOAL if stage==self.ALIGNED else 0.])
+            target=np.array([self.lift_distance(level) if stage>=self.LIFTED else 0.,math.pi/2 if stage>=self.FLIPPED else 0.,self.q_goal[side] if stage==self.ALIGNED else 0.])
             if level>=2 and stage==self.INSERTED:
                 locked[0]=False
                 forces[0]=-4.-4.*velocity[0]
-            if level==3 and stage==self.LIFTED:
+            if level>=3 and stage==self.LIFTED:
                 locked[1]=False
                 forces[1]=-.08*velocity[1]
-            if level==3 and stage>=self.FLIPPED and not (self.align_time[side] is not None and d.time-self.align_time[side]>=2.):
+            if level>=3 and stage>=self.FLIPPED and not self.sync_confirmed[side] and not (self.align_time[side] is not None and d.time-self.align_time[side]>=2.):
                 locked[2]=False
                 forces[2]=-.3*np.clip(q[2]/Q_GOAL,-1,1)-.03*velocity[2]
         for i,e in enumerate(self.axis_hold[side]):
@@ -518,17 +664,17 @@ class Field:
             self.started=now
         t=0 if self.started is None else min(420.,now-self.started)
         self.left=math.ceil(420.-t)
-        if down & self.TEAM:
+        if down & self.TEAM and (not self.competition or self.sync_owner is not None):
             self.side=1-self.side
         j=self.side
-        if down & self.BASE:
+        if down & self.BASE and not self.competition:
             self.open[j]=True
             self.stop[1-j]=True
-        if down & self.STOP:
+        if down & self.STOP and not self.competition:
             self.stop[j]=True
-        if down & self.CORE and self.mounted[j] is None:
+        if down & self.CORE and self.mounted[j] is None and self.sync_owner is None:
             if keys & 32768:
-                self.level[j]=self.level[j]%3+1
+                self.level[j]=self.level[j]%self.available_level(j)+1
                 self.target[j]=True
             else:
                 self.target[j]=not self.target[j]
@@ -536,20 +682,26 @@ class Field:
             self.stage[j]=self.IDLE
             self.depth[j]=0.
             self.eligible[j].clear()
-            self.command_slide(j,[0,0,0])
-            self.command_core(j,CORE_LEVELS[self.level[j]] if self.target[j] else CORE_HOME)
+            if self.level[j]==4 and self.target[j]:
+                if not self.begin_sync(j):
+                    self.level[j]=3
+                    self.target[j]=False
+                    self.command_core(j,CORE_HOME)
+            else:
+                self.command_slide(j,[0,0,0])
+                self.command_core(j,CORE_LEVELS[self.level[j]] if self.target[j] else CORE_HOME)
         if down & self.RUNE and t>=180 and t-self.active>=20:
             self.active=t
             self.a=random.uniform(.780,1.045)
             self.omega=random.uniform(1.884,2.)
-        if down & self.RELEASE and keys & 32768 and self.target[j] and self.mounted[j] is None:
+        if down & self.RELEASE and keys & 32768 and self.target[j] and self.mounted[j] is None and self.sync_owner is None:
             # Manual demonstration of the video sequence after 100 mm
             # insertion: lift, P flip, Q alignment, recovery, home.
             limit={1:0,2:1,3:3}[self.level[j]]
             self.phase[j]+=1
             phase=self.phase[j]
             if phase<=limit:
-                self.command_slide(j,[CORE_LIFT[self.level[j]],90. if phase>=2 else 0.,30. if phase>=3 else 0.])
+                self.command_slide(j,[self.lift_distance(self.level[j]),90. if phase>=2 else 0.,30. if phase>=3 else 0.])
             elif phase==limit+1:
                 self.command_slide(j,[0,0,0])
                 self.command_core(j,CORE_RECOVERY)
@@ -599,10 +751,18 @@ class Field:
                 self.slide_pose[side]=self.slide_from[side]+smooth(slide_progress)*(self.slide_to[side]-self.slide_from[side])
             self.update_assembly(d,side,bool(down&self.CONFIRM and side==j),bool(keys&64))
             self.drive_mechanism(d,side)
+        for side,deadline in enumerate(self.abort_at):
+            if deadline is not None and d.time>=deadline:
+                if self.sync_owner==side:
+                    self.sync_deadline=d.time
+                elif self.target[side] and self.stage[side]!=self.RECOVERING:
+                    self.recover(d,side)
+                self.abort_at[side]=None
+        self.update_sync(d)
 
     def status(self):
         j=self.side
         return (1 | j<<1 | int(self.base[j]>=1.)<<2 | int(self.stop[j])<<3 |
                 int(self.target[j])<<4 | int(self.moving)<<5 | self.count[j]<<6 |
                 int(self.left<=240)<<9 | int(self.open[j] and self.base[j]<1.)<<11 |
-                self.level[j]<<14)
+                (self.level[j]&3)<<14)

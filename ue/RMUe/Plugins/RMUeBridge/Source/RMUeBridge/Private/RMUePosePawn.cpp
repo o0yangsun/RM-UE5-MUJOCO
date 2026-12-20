@@ -100,6 +100,7 @@ void ARMUePosePawn::SetupPlayerInputComponent(UInputComponent* PlayerInputCompon
         PlayerInputComponent->BindKey(EKeys::U, IE_Pressed, this, &ARMUePosePawn::ReleaseUnit);
         PlayerInputComponent->BindKey(EKeys::P, IE_Pressed, this, &ARMUePosePawn::SpawnTrainingCell);
         PlayerInputComponent->BindKey(EKeys::C, IE_Pressed, this, &ARMUePosePawn::ConfirmAssembly);
+        PlayerInputComponent->BindKey(EKeys::I, IE_Pressed, this, &ARMUePosePawn::BuyRevive);
         PlayerInputComponent->BindKey(EKeys::Enter, IE_Pressed, this, &ARMUePosePawn::StartMatch);
         PlayerInputComponent->BindKey(EKeys::M, IE_Pressed, this, &ARMUePosePawn::FieldView);
     }
@@ -346,7 +347,7 @@ void ARMUePosePawn::RunTrial()
         }
         else if (TrialStage==6 && Time>5.)
         {
-            ViewIndex=8; bCut=true; PressedSinceSend|=256; TrialStage++;
+            ViewIndex=8; LookYaw=LookPitch=Zoom=0; bCut=true; PressedSinceSend|=256; TrialStage++;
         }
         else if (TrialStage==7 && R->bCoreMoving[0])
         {
@@ -359,7 +360,38 @@ void ARMUePosePawn::RunTrial()
             UE_LOG(LogTemp,Display,TEXT("[RMUE] core lamp trial READY"));
             FScreenshotRequest::RequestScreenshot(TEXT("CoreLampReady"),false,false);
         }
-        if (Time>10.) FPlatformMisc::RequestExit(false);
+        else if (TrialStage==9 && Time>9.)
+        {
+            PressedSinceSend|=256|32768; TrialStage++;
+        }
+        else if (TrialStage==10 && Time>9.4 && R->CoreLevel[0]==2)
+        {
+            PressedSinceSend|=256|32768; TrialStage++;
+        }
+        else if (TrialStage==11 && Time>9.8 && R->CoreLevel[0]==3)
+        {
+            PressedSinceSend|=256|32768; TrialStage++;
+        }
+        else if (TrialStage==12 && R->SyncOwner==0 && R->CoreStage[0]==1 && R->CoreStage[1]==1 && !R->bCoreMoving[0] && !R->bCoreMoving[1])
+        {
+            TrialStage++;
+            UE_LOG(LogTemp,Display,TEXT("[RMUE] core sync trial READY"));
+            FScreenshotRequest::RequestScreenshot(TEXT("CoreSyncReady"),false,false);
+        }
+        else if (TrialStage==13 && Time>14. && Rival.IsValid())
+        {
+            ViewIndex=3; LookYaw=LookPitch=Zoom=0; bCut=false;
+            const FVector Target=Rival->GetActorLocation()+FVector(0,0,35);
+            FreePos=Target+FVector(-145,145,65);
+            FreeRot=(Target-FreePos).Rotation();
+            TrialStage++;
+        }
+        else if (TrialStage==14 && Time>14.5)
+        {
+            TrialStage++;
+            FScreenshotRequest::RequestScreenshot(TEXT("OpponentArmor"),false,false);
+        }
+        if (Time>15.5) FPlatformMisc::RequestExit(false);
         return;
     }
     struct Step { double At; int View; int Input; const TCHAR* Name; };

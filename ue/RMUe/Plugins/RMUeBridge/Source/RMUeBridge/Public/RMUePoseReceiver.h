@@ -96,6 +96,13 @@ public:
     int32 ArmorFlash[2]={0,0};
     bool bOverheated[2]={false,false},bCoreMoving[2]={false,false};
     float CoreQ[2]={0,0};
+    float CoreGoal[2]={30,30},ReviveLeft[2]={0,0};
+    float SocketOffset[2]={-1,-1},SocketAngle[2]={0,0};
+    int32 ReviveCost[2]={0,0},SyncOwner=-1,SyncStep=0;
+    float SyncLeft=0;
+    bool bCompetition=false;
+    bool bSyncFailed=false;
+    bool bWeak[2]={false,false},bInvulnerable[2]={false,false},bSyncConfirmed[2]={false,false};
     int32 MatchResult=-1;
 
     double FrameAge = 1e6;

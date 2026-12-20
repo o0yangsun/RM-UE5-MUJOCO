@@ -102,23 +102,24 @@ void URMUePoseReceiver::UpdateSignals()
         {
             const int Team=Signal.Id/4,Plate=Signal.Id%4;
             if (Team<0||Team>1) continue;
-            Color=Health[Team]<=0?0:ArmorFlash[Team]==Plate+1?1:Team?3:2;
+            Color=Health[Team]<=0?0:ArmorFlash[Team]==Plate+1?1:bInvulnerable[Team]&&!Blink(3)?0:Team?3:2;
         }
         else
         {
             const int Side=(Signal.Id-200)/38,Segment=(Signal.Id-200)%38;
             if (Side<0||Side>1) continue;
-            const int Stage=CoreStage[Side],TeamColor=Side?2:3;
+            const int Stage=CoreStage[Side],TeamColor=(SyncOwner>=0?SyncOwner:Side)?2:3;
+            const int Goal=FMath::Clamp(FMath::RoundToInt(17.5f+CoreGoal[Side]/5.f),0,35);
             const bool Arc=Segment<36;
             if (bCoreMoving[Side])
                 Color=Arc?((Segment+36-FMath::FloorToInt(SimSeconds*18)%36)%36<4?1:0):TeamColor;
             else if (Stage==0||Stage>=7) Color=Arc?0:TeamColor;
             else if (Stage==6) Color=Blink(3)?(Arc?1:TeamColor):0;
-            else if (Stage==5) Color=Arc?(Segment==24?4:0):TeamColor;
+            else if (Stage==5) Color=Arc?(Segment==Goal?4:0):TeamColor;
             else if (Stage==4 && FMath::Abs(CoreQ[Side])>2.f)
             {
                 const int Current=FMath::Clamp(FMath::RoundToInt(17.5f+CoreQ[Side]/5.f),0,35);
-                Color=Arc?(Segment==24?TeamColor:Segment==Current?1:0):TeamColor;
+                Color=Arc?(Segment==Goal?TeamColor:Segment==Current?1:0):TeamColor;
             }
             else if (Stage==4) Color=Arc?(Blink(1)?1:0):TeamColor;
             else
@@ -248,7 +249,7 @@ void URMUePoseReceiver::HandleDatagram(const FArrayReaderPtr& Reader, const FIPv
         for (const FRMUeBodyPose& Pose : Bodies)
         {
             Latest.Add(Pose.BodyId, Pose);
-            if (Pose.BodyId<100||Pose.BodyId>108) ++LastBodiesPerFrame;
+            if (Pose.BodyId<100||Pose.BodyId>113) ++LastBodiesPerFrame;
         }
         LatestArrivalSeconds = FPlatformTime::Seconds();
         return;
@@ -272,7 +273,7 @@ void URMUePoseReceiver::HandleDatagram(const FArrayReaderPtr& Reader, const FIPv
             for (const FRMUeBodyPose& Pose : Pair.Value)
             {
                 Latest.Add(Pose.BodyId, Pose);
-                if (Pose.BodyId<100||Pose.BodyId>108) ++Total;
+                if (Pose.BodyId<100||Pose.BodyId>113) ++Total;
             }
         }
         LastBodiesPerFrame = Total;
@@ -338,7 +339,7 @@ void URMUePoseReceiver::ApplyLatestNow()
             SimSeconds = PreviousSim + Step * Alpha;
             for (auto& Pair : Snapshot)
             {
-                if (Pair.Key>=100&&Pair.Key<=108) continue;
+                if (Pair.Key>=100&&Pair.Key<=113) continue;
                 if (const FRMUeBodyPose* P = Previous.Find(Pair.Key))
                 {
                     if ((P->Flags&1)==(Pair.Value.Flags&1))
@@ -406,10 +407,26 @@ void URMUePoseReceiver::ApplyLatestNow()
         {
             CoreStage[Team]=(C->Flags>>1)&15;bCoreMoving[Team]=(C->Flags&32)!=0;
             CoreQ[Team]=float(C->Position.X);CoreLevel[Team]=FMath::RoundToInt(C->Position.Y);
+            CoreGoal[Team]=float((C->Flags>>6)&255)-90.f;
             Coins[1-Team]=FMath::RoundToInt(C->Position.Z);
+        }
+        if (const auto* R=Snapshot.Find(109+Team))
+        {
+            ReviveLeft[Team]=float(R->Position.X);ReviveCost[Team]=FMath::RoundToInt(R->Position.Z);
+            bWeak[Team]=(R->Flags&2)!=0;bInvulnerable[Team]=(R->Flags&4)!=0;
+        }
+        if (const auto* A=Snapshot.Find(112+Team))
+        {
+            SocketOffset[Team]=float(A->Position.X);SocketAngle[Team]=float(A->Position.Y);
         }
     }
     if (const auto* M=Snapshot.Find(108)) MatchResult=(M->Flags>>1)-1;
+    if (const auto* S=Snapshot.Find(111))
+    {
+        SyncOwner=FMath::RoundToInt(S->Position.X);SyncLeft=float(S->Position.Y);bCompetition=S->Position.Z>.5;
+        bSyncConfirmed[0]=(S->Flags&2)!=0;bSyncConfirmed[1]=(S->Flags&4)!=0;
+        SyncStep=(S->Flags>>3)&7;bSyncFailed=(S->Flags&64)!=0;
+    }
 
     for (const TPair<int32, TWeakObjectPtr<AActor>>& Pair : BoundActors)
     {
@@ -422,8 +439,12 @@ void URMUePoseReceiver::ApplyLatestNow()
         // Keep the designer's scale: a two-argument FTransform has scale (1,1,1)
         // and would silently resize every driven actor.
         const FTransform Target(Pose->Rotation, Pose->Position, Actor->GetActorScale3D());
-        if (Pair.Key==74 || (Pair.Key>=58 && Pair.Key<70) || (Pair.Key>=75 && Pair.Key<99)) Actor->SetActorHiddenInGame((Pose->Flags&1)==0);
-        Actor->SetActorTransform(Target, false, nullptr, ETeleportType::TeleportPhysics);
+        if (Pair.Key==74 || (Pair.Key>=58 && Pair.Key<70) || (Pair.Key>=75 && Pair.Key<99))
+        {
+            const bool Hidden=(Pose->Flags&1)==0;
+            if (Actor->IsHidden()!=Hidden) Actor->SetActorHiddenInGame(Hidden);
+        }
+        if (!Actor->GetActorTransform().Equals(Target,.001)) Actor->SetActorTransform(Target, false, nullptr, ETeleportType::TeleportPhysics);
     }
     UpdateSignals();
 

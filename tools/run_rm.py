@@ -16,7 +16,7 @@ from vehicle_profiles import resolve_vehicle
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--trial",action="store_true",help="run an instrumented UE session and exit")
-    parser.add_argument("--fast",action="store_true",help="use direct lighting, lighter shadows and 72 percent render scale")
+    parser.add_argument("--fast",action="store_true",help="use direct lighting, lighter shadows and 66 percent render scale")
     parser.add_argument("--profile",action="store_true",help="show UE CPU and GPU timings in the game window")
     parser.add_argument("--controller", action="store_true", help="read the calibrated Feetech controller")
     parser.add_argument("--controller-config",type=Path,default=ROOT/"bridge/controller.json")
@@ -24,6 +24,7 @@ def main():
     parser.add_argument("--player-vehicle",default="engineer_v27")
     parser.add_argument("--opponent-vehicle",default="engineer_v27")
     parser.add_argument("--opponent-mode",choices=("patrol","stationary"),default="patrol")
+    parser.add_argument("--competition",action="store_true",help="use rulebook core difficulty unlocks")
     parser.add_argument("--camera",choices=("stereo","chase"),default="stereo")
     parser.add_argument("--skip-intro",action="store_true")
     args = parser.parse_args()
@@ -37,11 +38,11 @@ def main():
     if args.controller and not args.controller_config.is_file():
         parser.error("Controller calibration missing. Copy bridge/controller.example.json or calibrate with bridge/feetech_input.py.")
     field=ROOT/"ue/RMUe/Content/RMTraining/field25.bin"
-    if not field.is_file() or field.open("rb").read(4)!=b"\xc6\x09\x00\x00":
+    if not field.is_file() or field.open("rb").read(4)!=b"\xc6\x09\x00\x00" or field.stat().st_mtime<(ROOT/"tools/bake_field.py").stat().st_mtime:
         subprocess.run([sys.executable,"-B",ROOT/"tools/bake_field.py"],cwd=ROOT,check=True)
-    if (heavy or rival_heavy) and not (field.parent/"heavy_vehicle.bin").is_file():
+    if not (field.parent/"armor_plate.bin").is_file() or not (field.parent/"heavy_vehicle.bin").is_file():
         subprocess.run([sys.executable,"-B",ROOT/"tools/bake_heavy.py"],cwd=ROOT,check=True)
-    settings = ("r.ScreenPercentage 72,r.ShadowQuality 2,r.DynamicGlobalIlluminationMethod 0,"
+    settings = ("r.ScreenPercentage 66,r.ShadowQuality 2,r.Shadow.MaxResolution 1024,r.DynamicGlobalIlluminationMethod 0,"
                 "r.ReflectionMethod 0,r.SSR.Quality 0,r.Shadow.Virtual.Enable 0" if args.fast
                 else "r.ScreenPercentage 80,r.ShadowQuality 3")
     if args.profile:
@@ -70,6 +71,7 @@ def main():
             "--hz", "125", "--control-port", "45101", "--manifest", ready,
             "--player-vehicle",args.player_vehicle,"--opponent-vehicle",args.opponent_vehicle,
             "--opponent-mode",args.opponent_mode,
+            *(["--competition"] if args.competition else []),
             *(["--controller-config",args.controller_config] if args.controller else []),
         ], cwd=work)
         try:
@@ -109,7 +111,7 @@ def main():
             if args.trial and game.returncode == 0:
                 log = (PROJECT.parent / "Saved/Logs/RMUe.log").read_text(encoding="utf-8",errors="replace")
                 if heavy:
-                    if any(item not in log for item in ("heavy groups=7 offset=0", "heavy trial shot=", "lamps=76", "signal surfaces=92 materials=5", "core lamp trial READY")):
+                    if any(item not in log for item in ("heavy groups=7 offset=0", "heavy trial shot=", "lamps=76", "signal surfaces=92 materials=5", "core lamp trial READY", "core sync trial READY")):
                         raise RuntimeError("Heavy vehicle UE trial did not validate its model and firing")
                     if rival_heavy and "heavy groups=7 offset=21" not in log:
                         raise RuntimeError("Heavy opponent model was not loaded")

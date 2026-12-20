@@ -27,12 +27,12 @@ CONTROLS=[
     ("H / 鼠标 / RMB","工程回收 / 重装鼠标瞄准、右键精瞄"),
     ("P / LMB","工训供矿 / 发射车左键发射 42 mm"),
     ("V / M","切换车辆相机 / 场地观察视角"),
-    ("Tab","切换所选红蓝方"),
+    ("Tab","切换红蓝核心 / 四级双侧装配"),
     ("B / N / U","基地展开 / 前哨站停止 / 释放资源区单元"),
-    ("F / Shift+F","科技核心工作位 / 选择难度"),
+    ("F / Shift+F","科技核心工作位 / 一至四级"),
     ("C / Shift+U","确认兑矿 / 机构动作演示"),
     ("Enter / T","开始比赛或跳过进场动画 / 重置"),
-    ("F1","仿真内打开及关闭按键说明"),
+    ("I / F1","金币立即复活 / 查看按键说明"),
 ]
 
 
@@ -61,6 +61,7 @@ class Launcher:
         self.camera=tk.StringVar(value="双目左相机")
         self.quality=tk.StringVar(value="性能优先" if args.fast else "标准画质")
         self.intro=tk.BooleanVar(value=True)
+        self.competition=tk.BooleanVar(value=False)
         self.result=None
         self.heading()
         self.tabs=ttk.Notebook(root)
@@ -121,6 +122,9 @@ class Launcher:
         self.control_box=self.choice(right,"控制方式",self.control,["实物控制器","键盘"])
         self.camera_box=self.choice(right,"初始视角",self.camera,["双目左相机","第三人称跟随"])
         self.choice(right,"画质预设",self.quality,["标准画质","性能优先"])
+        tk.Checkbutton(right,text="比赛规则模式（按时间解锁兑矿难度）",variable=self.competition,bg=PANEL,fg=TEXT,
+                       activebackground=PANEL,activeforeground=TEXT,selectcolor="#26384a",
+                       font=("Microsoft YaHei UI",10)).pack(anchor="w",padx=18,pady=4)
         tk.Checkbutton(right,text="播放进场动画（Enter 可跳过）",variable=self.intro,bg=PANEL,fg=TEXT,
                        activebackground=PANEL,activeforeground=TEXT,selectcolor="#26384a",
                        font=("Microsoft YaHei UI",10)).pack(anchor="w",padx=18,pady=(16,4))
@@ -173,6 +177,7 @@ class Launcher:
                 "--camera","chase" if self.camera.get()=="第三人称跟随" else "stereo"]
         if self.control.get()=="实物控制器": result.append("--controller")
         if self.quality.get()=="性能优先": result.append("--fast")
+        if self.competition.get(): result.append("--competition")
         if not self.intro.get(): result.append("--skip-intro")
         return result
 
@@ -205,6 +210,8 @@ def main():
         assert len(app.tabs.tabs())==2 and "engineer_v27" in app.command()
         app.motion.set("静止");app.camera.set("第三人称跟随")
         assert "stationary" in app.command() and "chase" in app.command()
+        app.competition.set(True)
+        assert "--competition" in app.command()
         if "heavy_42mm" in app.profiles:
             app.player.set(app.profiles["heavy_42mm"]["name"])
             assert "heavy_42mm" in app.command() and "--controller" not in app.command()
