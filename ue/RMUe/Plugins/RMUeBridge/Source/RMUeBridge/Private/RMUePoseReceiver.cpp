@@ -86,6 +86,7 @@ void URMUePoseReceiver::BindTaggedActorsInWorld(UWorld* World)
     }
     UE_LOG(LogTemp, Display, TEXT("[RMUE] bound %d tagged actors (world=%s, type=%d)"),
            BoundActors.Num(), *World->GetName(), static_cast<int32>(World->WorldType));
+    UE_LOG(LogTemp,Display,TEXT("[RMUE] signal surfaces=%d materials=%d"),SignalSurfaces.Num(),SignalMaterials.Num());
 }
 
 void URMUePoseReceiver::UpdateSignals()

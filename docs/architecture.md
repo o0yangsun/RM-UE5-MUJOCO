@@ -2,7 +2,7 @@
 
 The Windows launcher selects vehicle profiles, input mode, camera, opponent behavior and rendering quality. `config/vehicles.json` registers the V27 engineering robot and the supplied heavy 42 mm firing vehicle. Both use the same normal-load-bounded omni drive, with model-specific wheel radius, direction signs and local up axis.
 
-The launcher starts a MuJoCo publisher at 125 Hz with two 4 ms physics steps per update whenever no projectile is active. During flight, it uses four 2 ms steps and inspects actual contacts after each step. UE sends keyboard commands and arm targets to UDP 45101. MuJoCo sends chunked RMUE frames to UDP 45100, including referee records 100–108. UE renders the poses and maintains the camera and HUD. Field mechanics, resource units, training grasp, damage and drive forces are owned by MuJoCo.
+The launcher starts a MuJoCo publisher at 125 Hz with two 4 ms physics steps per update. While a projectile is in flight or a training cell is held, it uses four 2 ms steps, with contact inspection after each step during projectile flight. UE sends keyboard commands and arm targets to UDP 45101. MuJoCo sends chunked RMUE frames to UDP 45100, including referee records 100–108. UE renders the poses and maintains the camera and HUD. Field mechanics, resource units, training grasp, damage and drive forces are owned by MuJoCo.
 
 The serial reader is read-only. Feetech ID 1–6 drive the arm. ID 7 is logged for diagnostics; G controls opening and closing. J1, J2, J4 and J6 use negative encoder direction signs for the calibrated controller. The physical zero reference and COM number remain local to each machine.
 

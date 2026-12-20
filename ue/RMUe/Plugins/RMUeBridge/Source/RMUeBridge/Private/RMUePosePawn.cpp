@@ -344,7 +344,22 @@ void ARMUePosePawn::RunTrial()
             UE_LOG(LogTemp,Display,TEXT("[RMUE] heavy trial shot=%d hits=%d bodies=%d"),R->Points[0],R->Points[1],R->GetBodiesPerFrame());
             FScreenshotRequest::RequestScreenshot(TEXT("HeavyFire"),false,false);
         }
-        if (Time>7.) FPlatformMisc::RequestExit(false);
+        else if (TrialStage==6 && Time>5.)
+        {
+            ViewIndex=8; bCut=true; PressedSinceSend|=256; TrialStage++;
+        }
+        else if (TrialStage==7 && R->bCoreMoving[0])
+        {
+            TrialStage++;
+            FScreenshotRequest::RequestScreenshot(TEXT("CoreLampMoving"),false,false);
+        }
+        else if (TrialStage==8 && R->CoreStage[0]==1 && !R->bCoreMoving[0])
+        {
+            TrialStage++;
+            UE_LOG(LogTemp,Display,TEXT("[RMUE] core lamp trial READY"));
+            FScreenshotRequest::RequestScreenshot(TEXT("CoreLampReady"),false,false);
+        }
+        if (Time>10.) FPlatformMisc::RequestExit(false);
         return;
     }
     struct Step { double At; int View; int Input; const TCHAR* Name; };

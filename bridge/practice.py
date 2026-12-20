@@ -155,26 +155,28 @@ class Round:
             self.opponent_projectiles.step(data,fire)
 
     def advance(self,data,nsub):
-        """Check projectile impacts after each physics substep."""
+        """Use shorter substeps for the held cell and flying projectiles."""
         model=self.player.model
-        if not any(pool.active for pool in self.pools):
-            # Idle projectile pools need no high-rate collision checks.
-            # Preserve the 8 ms control interval with two 4 ms physics steps.
-            if self.pools and nsub%2==0 and model.opt.timestep==.002:
-                model.opt.timestep=.004
-                try:
-                    mj.mj_step(model,data,nstep=nsub//2)
-                finally:
-                    model.opt.timestep=.002
+        flying=any(pool.active for pool in self.pools)
+        holding=self.training_cell is not None and self.training_cell.held
+        original_step=model.opt.timestep
+        # Keep the control/publish interval unchanged while avoiding numerical
+        # oscillations of the grasp weld near extreme folded-wrist angles.
+        odd_short_interval=original_step==.002 and nsub%2!=0
+        model.opt.timestep=.002 if flying or holding or odd_short_interval else .004
+        steps=round(nsub*original_step/model.opt.timestep)
+        try:
+            if not flying:
+                mj.mj_step(model,data,nstep=steps)
             else:
-                mj.mj_step(model,data,nstep=nsub)
-        else:
-            for _ in range(nsub):
-                for pool in self.pools:
-                    pool.before_step(data)
-                mj.mj_step(model,data)
-                for pool in self.pools:
-                    pool.inspect_contacts(data)
+                for _ in range(steps):
+                    for pool in self.pools:
+                        pool.before_step(data)
+                    mj.mj_step(model,data)
+                    for pool in self.pools:
+                        pool.inspect_contacts(data)
+        finally:
+            model.opt.timestep=original_step
         mj.mj_kinematics(model,data)
 
     def update(self,data,keys):

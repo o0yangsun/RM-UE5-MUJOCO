@@ -154,10 +154,11 @@ class Referee:
                 level=self.field.level[side]
                 self.assembly[team][level-1]+=1
                 self.income[team]+=(40,20,20)[level-1] if self.assembly[team][level-1]==1 else (4,8,12)[level-1]
-                maximum=max(self.max_hp[team],(450,500,600)[level-1])
-                if self.hp[team]>0:
-                    self.hp[team]+=maximum-self.max_hp[team]
-                self.max_hp[team]=maximum
+                if self.drivers[team].heavy:
+                    maximum=max(self.max_hp[team],(450,500,600)[level-1])
+                    if self.hp[team]>0:
+                        self.hp[team]+=maximum-self.max_hp[team]
+                    self.max_hp[team]=maximum
                 if level==3:
                     self.defense[team]=.25
         if self.field.started is None or self.result>=0:

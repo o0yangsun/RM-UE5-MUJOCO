@@ -104,14 +104,27 @@ def check(html=None):
     def step(key,n,angles=STOW,grip=None):
         for _ in range(n):
             state.control(data,key,angles,grip=grip)
-            mj.mj_step(model,data,nstep=2)
-            mj.mj_kinematics(model,data)
+            state.advance(data,2)
             state.update(data,key)
     step(0,125)
     step(cc.KEY_SPAWN,1)
+    cell=state.training_cell
+    folded=STOW.copy()
+    for flip in (False,True):
+        cell.spawn(data,0.,flip)
+        for target in (np.pi/2,-np.pi/2,0.):
+            folded[4]=target
+            peak=0.
+            for _ in range(400):
+                step(0,1,folded)
+                local=data.xmat[cell.wrist].reshape(3,3).T@(data.xpos[cell.body]-data.xpos[cell.wrist])
+                error=np.linalg.norm(local-TRAIN_OFFSET)
+                peak=max(peak,error)
+            assert peak<.01 and error<.006,(target,peak,error)
+            assert abs(data.qpos[state.player.joint_q[4]]-target)<.08
+            print("folded J5",round(np.degrees(target)),"deg peak error mm",round(peak*1000,2))
     angles=[.65,.15,1.3,.5,0.,-1.5708]
     step(0,250,angles)
-    cell=state.training_cell
     local=data.xmat[cell.wrist].reshape(3,3).T@(data.xpos[cell.body]-data.xpos[cell.wrist])
     print("training cell grasp offset error mm",np.linalg.norm(local-TRAIN_OFFSET)*1000)
     assert np.linalg.norm(local-TRAIN_OFFSET)<.004 and cell.held and state.field.count==[6,6]

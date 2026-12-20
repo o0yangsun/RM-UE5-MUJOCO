@@ -109,7 +109,7 @@ def main():
             if args.trial and game.returncode == 0:
                 log = (PROJECT.parent / "Saved/Logs/RMUe.log").read_text(encoding="utf-8",errors="replace")
                 if heavy:
-                    if any(item not in log for item in ("heavy groups=7 offset=0", "heavy trial shot=", "lamps=76")):
+                    if any(item not in log for item in ("heavy groups=7 offset=0", "heavy trial shot=", "lamps=76", "signal surfaces=92 materials=5", "core lamp trial READY")):
                         raise RuntimeError("Heavy vehicle UE trial did not validate its model and firing")
                     if rival_heavy and "heavy groups=7 offset=21" not in log:
                         raise RuntimeError("Heavy opponent model was not loaded")
