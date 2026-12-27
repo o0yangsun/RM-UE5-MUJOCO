@@ -60,6 +60,24 @@ def main(cases=((0,1,TRAIN_CELL),(1,2,61),(0,3,TRAIN_CELL))):
             r.training_cell.visible=True
         else:
             f.release_cell(d,cell-58)
+        # Probe the actual contacts at the entrance. A centered insertion
+        # has clearance along the bore, an offset one strikes the shell.
+        if level==1:
+            def touches_pin():
+                pin_geoms={m.geom(f"field/assembly{part}{side}").id for part in ("pin","tip")}
+                return any((a in pin_geoms and m.geom_bodyid[b]==body) or
+                           (b in pin_geoms and m.geom_bodyid[a]==body) for a,b in d.contact.geom)
+            for depth in np.linspace(0,.095,20):
+                start_pose(depth)
+                assert not touches_pin(),depth
+            start_pose(.022)
+            _,axis=geometry()
+            lateral=np.cross(axis,[0.,0.,1.])
+            d.qpos[q:q+3]+=.019*lateral/np.linalg.norm(lateral)
+            mj.mj_forward(m,d)
+            assert touches_pin()
+            assert not d.eq_active[f.mounts[side][cell]]
+            print("PASS clear 95 mm bore, 19 mm lateral offset hits rim")
         # Closed-end-first and shallow inserts must never pass.
         start_pose(.015,True)
         run(Field.CONFIRM,2,lambda:np.r_[0.,0.,.4*9.81,0.,0.,0.])

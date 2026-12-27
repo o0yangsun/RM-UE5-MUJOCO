@@ -29,6 +29,7 @@ KEY_W, KEY_S, KEY_A, KEY_D, KEY_Q, KEY_E = (
 )
 KEY_SPRINT = 1 << 15
 KEY_SPAWN = 1 << 16
+KEY_GENTLE = 1 << 20
 KEY_BITS = {"W": KEY_W, "S": KEY_S, "A": KEY_A, "D": KEY_D, "Q": KEY_Q, "E": KEY_E}
 
 # ---- 速度参数 ----

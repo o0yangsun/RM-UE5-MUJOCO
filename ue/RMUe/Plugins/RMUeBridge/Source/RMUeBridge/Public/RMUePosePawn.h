@@ -82,7 +82,7 @@ private:
         else PressedSinceSend |= 16384;
     }
     void ToggleControls() { bShowControls=!bShowControls; }
-    void SpawnTrainingCell() { PressedSinceSend |= 65536; }
+    void SpawnTrainingCell() { Keys &= ~64; PressedSinceSend |= 65536; }
     void ConfirmAssembly() { PressedSinceSend |= 131072; }
     void FireHeavy() { if (bHeavyVehicle) PressedSinceSend |= 262144; }
     void Home();

@@ -109,9 +109,11 @@ def check(html=None):
     step(0,125)
     step(cc.KEY_SPAWN,1)
     cell=state.training_cell
+    # The folded J5 sweep passes through the storage rack. Only the
+    # explicit assistance mode bypasses chassis contact on this path.
     folded=STOW.copy()
     for flip in (False,True):
-        cell.spawn(data,0.,flip)
+        cell.spawn(data,0.,flip,assist=True)
         for target in (np.pi/2,-np.pi/2,0.):
             folded[4]=target
             peak=0.
@@ -138,12 +140,13 @@ def check(html=None):
     radial=np.linalg.norm(offsets-axial[:,None]*axis,axis=1)
     # The two pads must contact the middle waist, away from either flange.
     assert np.max(np.abs(axial))<.014
-    assert np.all((radial-.007>.029)&(radial-.007<.036))
+    inner=radial-model.geom("robot/pad_up").size[0]
+    assert np.all((inner>.029)&(inner<.036))
     print("waist grip axial offsets mm",np.round(axial*1000,2),
-          "pad inner radii mm",np.round((radial-.007)*1000,2))
+          "pad inner radii mm",np.round(inner*1000,2))
     # Sweep the held cell through both ends of the newly expanded wrist range.
     for flip in (False,True):
-        cell.spawn(data,0.,flip)
+        assert cell.spawn(data,0.,flip)
         for target in (np.pi/2,-np.pi/2,0.):
             angles[4]=target
             step(0,370,angles)
@@ -151,10 +154,11 @@ def check(html=None):
             err=np.linalg.norm(local-TRAIN_OFFSET)
             velocity=np.linalg.norm(data.qvel[cell.v:cell.v+6])
             assert abs(data.qpos[state.player.joint_q[4]]-target)<.08
+            assert cell.held and not data.eq_active[cell.weld]
             assert err<.006 and velocity<.35,(target,err,velocity)
             print("J5 hold",round(np.degrees(target)),"deg error mm",round(err*1000,2),"velocity",round(velocity,3))
     height=data.xpos[cell.body,2]
-    step(64,50,angles)
+    step(64,90,angles)
     assert not cell.held and not data.eq_active[cell.weld]
     assert data.xpos[cell.body,2]<height-.08
     assert all(model.geom_conaffinity[cell.geoms]==CELL_CONTACTS)
@@ -163,7 +167,7 @@ def check(html=None):
     assert cell.held and state.field.count==[6,6]
     # An already-open hardware controller can still request a unit.
     step(0,5,angles,grip=.035)
-    step(cc.KEY_SPAWN,1,angles,grip=.035)
+    step(cc.KEY_SPAWN|cc.KEY_SPRINT,1,angles,grip=.035)
     step(0,10,angles,grip=.035)
     assert cell.held and not cell.release_armed
     step(0,10,angles,grip=.015)

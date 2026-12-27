@@ -439,9 +439,9 @@ void ARMUeOverlay::DrawHUD()
         Panel(X-435*S,Y-235*S,870*S,470*S,Ink,Blue);
         Text(TEXT("CONTROL REFERENCE"),X,Y-218*S,White,1.55f*S,true);
         Text(P->IsHeavyVehicle()?TEXT("F1  CLOSE  /  Heavy vehicle 42 mm training"):TEXT("F1  CLOSE  /  Keyboard grip is active in both input modes"),X,Y-185*S,Mint,.88f*S,true);
-        const TCHAR* LeftKeys[]={TEXT("W A S D"),TEXT("Q / E"),TEXT("SHIFT"),TEXT("G"),TEXT("P"),TEXT("1-6 / [ ]"),TEXT("H")};
-        const TCHAR* LeftInfo[]={TEXT("Move chassis"),TEXT("Rotate chassis"),TEXT("Boost movement"),TEXT("Open / close grip"),
-            TEXT("Spawn training cell"),TEXT("Select / jog joint (keyboard)"),TEXT("Home arm (keyboard)")};
+        const TCHAR* LeftKeys[]={TEXT("W A S D"),TEXT("Q / E"),TEXT("SHIFT"),TEXT("G / hold K"),TEXT("P / SHIFT+P"),TEXT("1-6 / [ ]"),TEXT("H")};
+        const TCHAR* LeftInfo[]={TEXT("Move chassis"),TEXT("Rotate chassis"),TEXT("Boost movement"),TEXT("Grip toggle / light grip"),
+            TEXT("Cell / assisted cell"),TEXT("Select / jog joint (keyboard)"),TEXT("Home arm (keyboard)")};
         if (P->IsHeavyVehicle())
         {
             LeftKeys[3]=TEXT("MOUSE / RMB"); LeftInfo[3]=TEXT("Aim / hold for precision");
@@ -523,9 +523,19 @@ void ARMUeOverlay::DrawHUD()
             Phase==2?TEXT("P  90 DEG"):Phase==1?TEXT("LIFT 150 MM"):TEXT("INSERT 100 MM");
         Info=FString::Printf(TEXT("PREVIEW   /   SHIFT+U   /   %s"),Stage);
     }
-    if (P->ViewIndex<4 && (State->TrainingCellState&1))
+    const uint16 Grip=State->TrainingCellState;
+    if (!P->IsHeavyVehicle() && P->ViewIndex<4)
     {
-        Info=State->TrainingCellState&2?TEXT("TRAINING CELL HELD   /   OPEN GRIP TO RELEASE"):TEXT("TRAINING CELL RELEASED   /   P  RESPAWN");
+        Panel(L,Top-35*S,245*S,30*S,Ink,Grip&2?Mint:Dim);
+        Text(FString::Printf(TEXT("%s  %d N    L [%s]  R [%s]"),
+            Grip&4?TEXT("ASSIST"):Grip&8192?TEXT("LIGHT"):TEXT("GRIP"),
+            (Grip>>5)&255,Grip&8?TEXT("X"):TEXT(" " ),Grip&16?TEXT("X"):TEXT(" ")),
+            L+12*S,Top-29*S,Grip&2?Mint:White,.81f*S);
+    }
+    if (P->ViewIndex<4 && (Grip&3))
+    {
+        Info=Grip&2 ? TEXT("CELL HELD   /   G  RELEASE") :
+            Grip&24 ? TEXT("TRAY OCCUPIED   /   G  GRIP AT WAIST") : TEXT("CELL FREE   /   G  REGRIP   /   P  RESPAWN");
     }
     const int Assembly=State->AssemblyStage;
     const int Level=State->CoreLevel[Team];

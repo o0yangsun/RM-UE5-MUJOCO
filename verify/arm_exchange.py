@@ -85,8 +85,9 @@ def main():
     R=data.xmat[cell.wrist].reshape(3,3)
     print("pregrasp error mm",np.linalg.norm(data.xpos[cell.wrist]+R@p.TRAIN_OFFSET-(tip+.108*n))*1000,"axis",R@p.TRAIN_AXIS@n,"joints",data.qpos[driver.joint_q]-angles,"base",data.qpos[root:root+3],flush=True)
     # Use the normal training spawn, choosing the appropriate orientation.
-    cell.spawn(data,0.,False)
+    assert cell.spawn(data,0.,False)
     run(20)
+    assert not data.eq_active[cell.weld] and cell.held and round_.handling.pressure>10
     for _ in range(120): command(tip+.108*n,n)
     print("spawn alignment",field.insertion(data,0,TRAIN_CELL),flush=True)
     distance=.108
@@ -110,6 +111,7 @@ def main():
     if field.mounted[0]!=TRAIN_CELL:
         print("cell contacts",[(model.geom(a).name,model.geom(b).name) for a,b in data.contact.geom if a in cell.geoms or b in cell.geoms],flush=True)
     assert field.mounted[0]==TRAIN_CELL
+    assert not data.eq_active[cell.weld] and cell.held
     start=data.xpos[cell.body].copy()
     up=data.xmat[core].reshape(3,3)[:,2]
     for lift in np.linspace(0,.17,110):
@@ -145,7 +147,10 @@ def main():
         if field.mounted[0] is None: break
     print("actuator Q",data.qpos[field.axis_q[0]],"stage",field.stage[0],flush=True)
     assert field.stage[0]==field.ALIGNED
-    run(50,64);run(1,64|Field.CONFIRM)
+    assert not data.eq_active[cell.weld] and cell.held
+    run(50,64)
+    assert not cell.held
+    run(1,64|Field.CONFIRM)
     assert field.events==[(0,3)]
     print("PASS engineer actuators insert, lift, flip, Q sweep and confirm",flush=True)
 

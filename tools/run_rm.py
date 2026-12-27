@@ -126,9 +126,13 @@ def main():
                     checks+=("intro completed",)
                 if any(x not in log for x in checks) or "Failed to compile Material /Game/RMTraining" in log:
                     raise RuntimeError("UE trial failed. Inspect ue/RMUe/Saved/Logs/RMUe.log")
-                lines=log.splitlines()
-                if not (any("field GripCell " in s and "training=3" in s for s in lines)
-                        and any("field DropCell " in s and "training=1" in s for s in lines)):
+                def grip_sample(name,held):
+                    for line in log.splitlines():
+                        if f"field {name} " in line and "training=" in line:
+                            state=int(line.split("training=")[1].split()[0])
+                            return (state&7)==(3 if held else 1) and (not held or (state>>5)&255)
+                    return False
+                if not (grip_sample("GripCell",True) and grip_sample("DropCell",False)):
                     raise RuntimeError("UE trial did not observe both training grasp and release")
                 print(f"PASS UE RMUC field, {expected} bodies, corrected core and reusable training cell")
             return game.returncode

@@ -25,7 +25,11 @@ def cell_shell(k,n):
     # and the closed end flange 48 mm. Model these separately so the
     # gripper can actually fit around the middle of the energy unit.
     sections=(
-        ("mouth",.034,.007,.009,-.059,.014),
+        # 8 mm lead-in, inner radius 31 -> 27 mm. The two shorter
+        # rings approximate a chamfer without filling the socket bore.
+        ("lip",.036,.005,.010,-.071,.002),
+        ("lead",.035,.006,.0095,-.067,.002),
+        ("mouth",.034,.007,.009,-.055,.010),
         ("waist",.030,.004,.0085,0.,.046),
     )
     for name,radius,radial_half,tangent_half,z,length_half in sections:
@@ -36,7 +40,10 @@ def cell_shell(k,n):
             orientation=np.empty(4)
             mj.mju_mat2Quat(orientation,np.column_stack((radial,tangent,n)).ravel())
             shell.append(f'<geom name="cell{k}_{name}_{i}" type="box" pos="{vec(radius*radial+z*n)}" quat="{vec(orientation)}" size="{radial_half} {tangent_half} {length_half}" {collision}/>')
-    shell.append(f'<geom name="cell{k}_cap" type="cylinder" fromto="{vec(.045*n)} {vec(.075*n)}" size=".046" {collision}/>')
+    # Smooth end cap slides across the pad on opening. The rubber pad
+    # material still dominates contact on the textured central waist.
+    cap=f'contype="16" conaffinity="{CELL_CONTACTS}" friction=".35 .002 .0001" priority="7" solref=".007 1"'
+    shell.append(f'<geom name="cell{k}_cap" type="cylinder" fromto="{vec(.045*n)} {vec(.075*n)}" size=".046" {cap}/>')
     return "".join(shell)
 
 

@@ -16,6 +16,7 @@ from rmuc_field import Field, fixture_xml, align, CELL_CONTACTS
 from field_layout import TRAIN_CELL,NORMAL
 from vehicle_profiles import resolve_vehicle
 from heavy_weapon import ProjectilePool,projectile_xml,BALL_COUNT,BALL_WIRE_START
+from cell_handling import Handling
 from combat import Referee,add_robot_armor
 
 HEAVY_WHEELS=[f"Link_wheel{i}" for i in range(1,5)]
@@ -29,11 +30,11 @@ TRAIN_OFFSET=np.array([-.011925,.161,0.])
 TRAIN_AXIS=np.array([0.,0.,1.])
 TRAIN_QUAT=align(NORMAL[TRAIN_CELL],TRAIN_AXIS)
 TRAIN_QUAT_FLIPPED=align(NORMAL[TRAIN_CELL],-TRAIN_AXIS)
-TRAIN_GRIP=.026
+TRAIN_GRIP=.024
 
 
 class TrainingCell:
-    """Reusable independent energy unit with a temporary grasp-assist weld."""
+    """P places a free unit between the pads. Shift+P opts into assistance."""
     def __init__(self,m,d):
         self.model=m
         self.body=m.body(f"field/part{TRAIN_CELL}").id
@@ -47,23 +48,44 @@ class TrainingCell:
         self.finger_joints=[m.joint("robot/Joint_gripper_"+s) for s in ("up","down")]
         self.finger_acts=[m.actuator("robot/Joint_gripper_"+s+"_act").id for s in ("up","down")]
         self.model.geom_conaffinity[self.geoms]=CELL_CONTACTS
+        self.model.actuator_forcerange[self.finger_acts,0]=-40.
         self.visible=False
         self.held=False
         self.release_armed=False
-        self.release_clear_until=-1.
+        self.assisted=False
         self.prev=False
 
-    def spawn(self,d,grip,flip=None):
+    def spawn(self,d,grip,flip=None,assist=False):
         rotation=d.xmat[self.wrist].reshape(3,3)
         position=d.xpos[self.wrist]+rotation@TRAIN_OFFSET
         quat=np.empty(4)
         flip=random.choice((False,True)) if flip is None else flip
         relative=TRAIN_QUAT_FLIPPED if flip else TRAIN_QUAT
         mj.mju_mulQuat(quat,d.xquat[self.wrist],relative)
+        # A spawn must not inject a cell into a wall, the tray or another
+        # unit. Check the actual shell at the requested pose before committing.
+        saved=d.qpos[self.q:self.q+7].copy()
+        old_mask=self.model.geom_conaffinity[self.geoms].copy()
+        self.model.geom_conaffinity[self.geoms]=CELL_CONTACTS & ~2 if assist else CELL_CONTACTS
+        d.qpos[self.q:self.q+7]=np.r_[position,quat]
+        mj.mj_fwdPosition(self.model,d)
+        for i,(a,b) in enumerate(d.contact.geom):
+            if d.contact.dist[i]>=-.002:
+                continue
+            if self.model.geom_bodyid[a]==self.body:
+                other=b
+            elif self.model.geom_bodyid[b]==self.body:
+                other=a
+            else:
+                continue
+            if self.model.geom(other).name in ("robot/pad_up","robot/pad_down"):
+                continue
+            d.qpos[self.q:self.q+7]=saved
+            self.model.geom_conaffinity[self.geoms]=old_mask
+            mj.mj_forward(self.model,d)
+            return False
         d.eq_active[self.park]=0
         d.eq_active[self.weld]=0
-        d.qpos[self.q:self.q+3]=position
-        d.qpos[self.q+3:self.q+7]=quat
         wrist_velocity=np.zeros(6)
         mj.mj_objectVelocity(self.model,d,mj.mjtObj.mjOBJ_BODY,self.wrist,wrist_velocity,0)
         d.qvel[self.v:self.v+3]=wrist_velocity[3:]+np.cross(wrist_velocity[:3],rotation@TRAIN_OFFSET)
@@ -74,39 +96,38 @@ class TrainingCell:
         for joint in self.finger_joints:
             d.qpos[joint.qposadr[0]]=TRAIN_GRIP
             d.qvel[joint.dofadr[0]]=0.
-        # Avoid fighting the gripper pads while the training weld is active.
-        # Field, rival and other energy-unit contacts remain enabled.
-        self.model.geom_conaffinity[self.geoms]=CELL_CONTACTS&~2
+        self.assisted=assist
         self.model.eq_data[self.weld,6:10]=relative
-        d.eq_active[self.weld]=1
+        d.eq_active[self.weld]=assist
+        d.ctrl[self.finger_acts]=TRAIN_GRIP if assist else 0.
         self.visible=self.held=True
-        self.release_clear_until=-1.
         self.release_armed=grip<.018
         mj.mj_forward(self.model,d)
+        return True
 
-    def step(self,d,keys,grip,attached=False):
+    def release_assist(self,d):
+        d.eq_active[self.weld]=0
+        self.assisted=False
+        self.held=False
+        self.model.geom_conaffinity[self.geoms]|=2
+
+    def step(self,d,keys,grip,blocked=False):
         pressed=bool(keys&cc.KEY_SPAWN)
-        if pressed and not self.prev and not attached:
-            self.spawn(d,grip)
+        if pressed and not self.prev and not blocked:
+            self.spawn(d,grip,assist=bool(keys&cc.KEY_SPRINT))
         self.prev=pressed
         if self.held:
             if grip<.018:
                 self.release_armed=True
-            if self.release_armed and grip>.030:
-                d.eq_active[self.weld]=0
-                self.held=False
-                # The wide end flanges can snag on the simplified gripper
-                # proxies as the servo opens. Give the free unit a short
-                # separation interval under gravity, then restore contacts.
-                self.release_clear_until=d.time+.18
-            else:
-                d.ctrl[self.finger_acts]=TRAIN_GRIP
-        elif self.release_clear_until>=0 and d.time>=self.release_clear_until:
-            self.model.geom_conaffinity[self.geoms]|=2
-            self.release_clear_until=-1.
-
-    def flags(self):
-        return int(self.visible)|int(self.held)<<1
+            if not self.release_armed:
+                d.ctrl[self.finger_acts]=TRAIN_GRIP if self.assisted else 0.
+            elif self.assisted:
+                if grip>.030:
+                    # Unload the training support after the fingers spread.
+                    if min(d.qpos[j.qposadr[0]] for j in self.finger_joints)>.031:
+                        self.release_assist(d)
+                else:
+                    d.ctrl[self.finger_acts]=TRAIN_GRIP
 
 
 class Round:
@@ -123,6 +144,7 @@ class Round:
         self.field=Field(model,data,competition)
         self.referee=Referee(model,self.field,(self.player,self.bot))
         self.training_cell=None if self.player.heavy else TrainingCell(model,data)
+        self.handling=Handling(model,self.field,self.training_cell) if self.training_cell else None
         self.projectiles=ProjectilePool(model,data,self.referee,0) if self.player.heavy else None
         self.opponent_projectiles=ProjectilePool(model,data,self.referee,1) if self.bot.heavy else None
         self.pools=[p for p in (self.projectiles,self.opponent_projectiles) if p is not None]
@@ -148,6 +170,8 @@ class Round:
                     field_keys&=~Field.CORE
                 elif data.time-self.last_assembly_presence>=15. and self.field.stage[owner]!=self.field.RECOVERING:
                     self.field.abort_at[owner]=data.time
+            if self.handling and self.handling.grasp is not None and self.handling.grasp in self.field.mounted:
+                field_keys &= ~64  # opening command alone does not release the cell
             self.field.step(data,field_keys)
         if self.training_cell and self.training_cell.visible and not self.training_cell.held and data.eq_active[self.training_cell.park]:
             self.training_cell.visible=False
@@ -163,11 +187,17 @@ class Round:
             drive_keys|=cc.KEY_SPRINT
         self.player.apply(data,drive_keys,joints if allowed else self.player.held_targets(data),grip)
         if self.training_cell:
-            if not allowed and self.training_cell.held:
-                data.eq_active[self.training_cell.weld]=0
-                self.training_cell.held=False
-                self.training_cell.release_clear_until=data.time+.18
-            self.training_cell.step(data,keys if connected and alive else 0,self.player.grip_target,self.field.is_attached(TRAIN_CELL))
+            cell=self.training_cell
+            self.handling.gentle=bool(drive_keys & cc.KEY_GENTLE)
+            cell.model.actuator_forcerange[cell.finger_acts,0]=-5. if self.handling.gentle else -40.
+            if not allowed:
+                cell.release_armed=True
+                if cell.assisted:
+                    cell.release_assist(data)
+                data.ctrl[self.player.grip]=.040
+            blocked=(self.field.is_attached(TRAIN_CELL) or TRAIN_CELL in self.handling.slots
+                     or self.handling.grasp not in (None,TRAIN_CELL))
+            cell.step(data,keys if connected and alive else 0,self.player.grip_target,blocked)
         if self.projectiles:
             self.projectiles.step(data,keys if connected and alive else 0)
         if self.opponent_projectiles:
@@ -183,12 +213,15 @@ class Round:
         """Use shorter substeps for the held cell and flying projectiles."""
         model=self.player.model
         flying=any(pool.active for pool in self.pools)
-        holding=self.training_cell is not None and self.training_cell.held
+        holding=self.handling is not None and (self.training_cell.held or self.handling.active)
         assembling=any(k is not None for k in self.field.mounted) or any(
             self.field.target[side] and self.field.radial_error[side]>=0 for side in range(2))
         original_step=model.opt.timestep
+        original_ratio=model.opt.impratio
+        if holding:
+            model.opt.impratio=10.  # reduce creep in the elliptic friction cone
         # Keep the control/publish interval unchanged while avoiding numerical
-        # oscillations of the grasp weld near extreme folded-wrist angles.
+        # oscillations at the small, stiff pad contacts.
         odd_short_interval=original_step==.002 and nsub%2!=0
         model.opt.timestep=.002 if flying or holding or assembling or odd_short_interval else .004
         steps=round(nsub*original_step/model.opt.timestep)
@@ -204,14 +237,17 @@ class Round:
                         pool.inspect_contacts(data)
         finally:
             model.opt.timestep=original_step
+            model.opt.impratio=original_ratio
         mj.mj_kinematics(model,data)
+        if self.handling:
+            self.handling.measure(data)
 
     def update(self,data,keys):
         f=self.field
         self.flags[43]=1 | (f.left<<1) | (int(f.started is not None)<<10)
         self.flags[44]=f.status() | (int(self.player.grip_target>.017)<<10)
         self.flags[15]=1 | (round(100*f.extension[f.side])<<1) | (f.phase[f.side]<<8)
-        self.flags[TRAIN_CELL]=self.training_cell.flags() if self.training_cell else 0
+        self.flags[TRAIN_CELL]=self.handling.flags() if self.handling else 0
         if self.projectiles:
             self.flags.update(self.projectiles.flags())
             self.flags[1]=1|(min(32767,self.projectiles.shots)<<1)
@@ -326,10 +362,32 @@ def proxy_robot(index,vehicle=None):
             # Opposed soft pads. In Link_6 they close around (-12,161,2) mm.
             up = body.get("name").endswith("_up")
             ET.SubElement(body, "geom", name="pad_" + ("up" if up else "down"),
-                          type="box", pos="-.002 .0109 -.059" if up else ".0705 .002 -.0141",
-                          size=".007 .018 .018" if up else ".018 .007 .018",
-                          friction="1.45 .008 .0003", condim="4", priority="6",
-                          solref=".009 1", group="3")
+                          type="box", pos="-.005 .0109 -.059" if up else ".0705 .005 -.0141",
+                          size=".0058 .018 .018" if up else ".018 .0058 .018",
+                          friction="1.25 .013 .002", condim="6", priority="6",
+                          solref=".006 1", solimp=".97 .995 .001", group="3")
+        elif body.get("name","").startswith("Link_store_"):
+            # CAD turntable upper surface and the two upright guides. Allow
+            # a 92 mm flange to pass between the rails from above.
+            side=body.get("name").split("_")[-1]
+            top=.003 if side=="left" else .002
+            for name,pos,size in (
+                ("tray",(0,0,top-.007),(.074,.059,.007)),
+                ("inner",(0,-.060,top+.030),(.020,.012,.030)),
+                ("outer",(0,.060,top+.030),(.020,.012,.030))):
+                ET.SubElement(body,"geom",name=f"store_{side}_{name}",type="box",
+                              pos=" ".join(map(str,pos)),size=" ".join(map(str,size)),
+                              friction="1.1 .006 .001",solref=".009 1",priority="5",group="3")
+        elif body.get("name")=="base_link" and boxes:
+            # Do not let the original combined chassis AABB cover the trays.
+            lo,hi=np.min(boxes,axis=0),np.max(boxes,axis=0)
+            # Keep the CAD outside envelope for ground/slope contact. Only
+            # free units and other dynamic objects see the recessed deck.
+            ET.SubElement(body,"geom",name="chassis_terrain",type="box",
+                          pos=" ".join(map(str,(hi+lo)/2)),size=" ".join(map(str,(hi-lo)/2)),group="3")
+            lo[1]=-.073
+            ET.SubElement(body,"geom",name="chassis_deck",type="box",pos=" ".join(map(str,(hi+lo)/2)),
+                          size=" ".join(map(str,(hi-lo)/2)),group="3")
         elif body.get("name")=="Link_6" and boxes:
             # The wrist includes a narrow stereo camera bracket spanning X.
             # Its overall AABB filled the open space under the camera and
@@ -342,8 +400,13 @@ def proxy_robot(index,vehicle=None):
             ET.SubElement(body, "geom", type="box", pos=" ".join(map(str, (hi+lo)/2)),
                           size=" ".join(map(str, (hi-lo)/2)), group="3")
     for g in xml.find("worldbody").iter("geom"):
-        g.set("contype", str(2 << index))
-        g.set("conaffinity", str(1 | 8 | (4 >> index)))
+        terrain_only=g.get("name")=="chassis_terrain"
+        deck=g.get("name","").startswith("store_") or g.get("name")=="chassis_deck"
+        g.set("contype", "0" if terrain_only else str(2 << index))
+        g.set("conaffinity", "1" if terrain_only else str((0 if deck else 1) | 8 | (4 >> index)))
+    for actuator in xml.find("actuator"):
+        if actuator.get("name","").startswith("Joint_gripper_"):
+            actuator.attrib.update(kp="1300",kv="12",forcerange="-40 40")
     add_robot_armor(xml,False)
     return mj.MjSpec.from_string(ET.tostring(xml, encoding="unicode"))
 
@@ -467,7 +530,7 @@ class Drive(cc.CarController):
             if i==4:
                 angle=data.ctrl[a]+np.clip(angle-data.ctrl[a],-.012,.012)
             data.ctrl[a] = angle
-        self.grip_target = (.035 if keys & 64 else 0.) if grip is None else float(np.clip(grip,0.,.035))
+        self.grip_target = (.040 if keys & 64 else 0.) if grip is None else float(np.clip(grip,0.,.035))
         increment=.12*.008
         data.ctrl[self.grip] += np.clip(self.grip_target-data.ctrl[self.grip],-increment,increment)
 
