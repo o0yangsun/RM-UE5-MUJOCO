@@ -131,6 +131,8 @@ class Referee:
             self.zone_control[0][j]==team and self.zone_complete[0][j] and np.linalg.norm(p-ORIGINS[45-j][:2])<1.15 for j in range(2))
 
     def die(self,team,now):
+        self.drivers[team].chassis.power.death(now)
+        self.boost_until[team]=-1.
         self.heat[team]=0.
         self.overheated[team]=False
         self.weak[team]=False
@@ -330,6 +332,14 @@ class Referee:
             return identifier,flags,(x*.01,-y*.01,z*.01),(1.,0.,0.,0.)
         rows=[]
         for team in range(2):
+            chassis=self.drivers[team].chassis
+            power=chassis.power
+            bits=(1 | (int(chassis.sprinting and not power.remaining)<<1)
+                  | (int(power.cap_w<-.1)<<2) | (int(power.cap_w>.1)<<3)
+                  | (int(power.limit>power.LIMIT_W)<<4) | (math.ceil(power.remaining*10)<<5)
+                  | (int(chassis.tipped)<<11) | (int(chassis.rescuing)<<12)
+                  | (int(not chassis.enabled)<<13))
+            rows.append(record(114+team,bits,(power.input_w,power.buffer,power.fraction*100)))
             flash=self.hit_plate[team]+1 if data.time-self.received[team]<.20 else 0
             rows.append(record(100+team,1|(flash<<1),(self.hp[team],self.max_hp[team],self.damage[team])))
             rows.append(record(102+team,1|(int(self.overheated[team])<<1),(self.shots[team],self.hits[team],round(self.heat[team]))))

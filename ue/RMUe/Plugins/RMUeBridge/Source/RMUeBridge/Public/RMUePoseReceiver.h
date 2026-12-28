@@ -88,6 +88,8 @@ public:
     int32 AssemblyDepth = 0;
     bool bAssemblyRejected = false;
     uint16 TrainingCellState = 0;
+    uint16 DriveFlags[2]={0,0};
+    float ChassisWatts[2]={0,0},BufferJ[2]={60,60},CapPercent[2]={100,100};
     float JointAngle[6] = {};
     int32 Health[2]={400,400},MaxHealth[2]={400,400},Damage[2]={0,0};
     int32 Shots[2]={0,0},Hits[2]={0,0},Heat[2]={0,0},Kills[2]={0,0};

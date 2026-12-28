@@ -249,7 +249,7 @@ void URMUePoseReceiver::HandleDatagram(const FArrayReaderPtr& Reader, const FIPv
         for (const FRMUeBodyPose& Pose : Bodies)
         {
             Latest.Add(Pose.BodyId, Pose);
-            if (Pose.BodyId<100||Pose.BodyId>113) ++LastBodiesPerFrame;
+            if (Pose.BodyId<100||Pose.BodyId>115) ++LastBodiesPerFrame;
         }
         LatestArrivalSeconds = FPlatformTime::Seconds();
         return;
@@ -273,7 +273,7 @@ void URMUePoseReceiver::HandleDatagram(const FArrayReaderPtr& Reader, const FIPv
             for (const FRMUeBodyPose& Pose : Pair.Value)
             {
                 Latest.Add(Pose.BodyId, Pose);
-                if (Pose.BodyId<100||Pose.BodyId>113) ++Total;
+                if (Pose.BodyId<100||Pose.BodyId>115) ++Total;
             }
         }
         LastBodiesPerFrame = Total;
@@ -339,7 +339,7 @@ void URMUePoseReceiver::ApplyLatestNow()
             SimSeconds = PreviousSim + Step * Alpha;
             for (auto& Pair : Snapshot)
             {
-                if (Pair.Key>=100&&Pair.Key<=113) continue;
+                if (Pair.Key>=100&&Pair.Key<=115) continue;
                 if (const FRMUeBodyPose* P = Previous.Find(Pair.Key))
                 {
                     if ((P->Flags&1)==(Pair.Value.Flags&1))
@@ -414,6 +414,13 @@ void URMUePoseReceiver::ApplyLatestNow()
         {
             ReviveLeft[Team]=float(R->Position.X);ReviveCost[Team]=FMath::RoundToInt(R->Position.Z);
             bWeak[Team]=(R->Flags&2)!=0;bInvulnerable[Team]=(R->Flags&4)!=0;
+        }
+        if (const auto* Drive=Snapshot.Find(114+Team))
+        {
+            DriveFlags[Team]=Drive->Flags;
+            ChassisWatts[Team]=Drive->Position.X;
+            BufferJ[Team]=Drive->Position.Y;
+            CapPercent[Team]=Drive->Position.Z;
         }
         if (const auto* A=Snapshot.Find(112+Team))
         {

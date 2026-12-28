@@ -2,6 +2,7 @@
 import argparse
 import os
 from pathlib import Path
+import re
 import socket
 import subprocess
 import sys
@@ -11,6 +12,15 @@ from project_env import ROOT,PROJECT,resolve_ue
 sys.path.insert(0,str(ROOT/"bridge"))
 from vehicle_profiles import resolve_vehicle
 
+
+def verify_drive_sample(log):
+    sample=re.search(r"drive sample watts=([\d.]+) buffer=([\d.]+) cap=([\d.]+) state=(\d+)",log)
+    if sample:
+        watts,buffer,cap=map(float,sample.groups()[:3])
+        if watts>0 and 0<buffer<=60 and 0<cap<100 and int(sample[4])&1:
+            print("PASS UE",sample.group())
+            return
+    raise RuntimeError("UE trial did not receive valid power telemetry during acceleration")
 
 
 def main():
@@ -134,6 +144,7 @@ def main():
                     return False
                 if not (grip_sample("GripCell",True) and grip_sample("DropCell",False)):
                     raise RuntimeError("UE trial did not observe both training grasp and release")
+                verify_drive_sample(log)
                 print(f"PASS UE RMUC field, {expected} bodies, corrected core and reusable training cell")
             return game.returncode
         finally:

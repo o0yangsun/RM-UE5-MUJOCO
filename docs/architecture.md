@@ -1,8 +1,8 @@
 # Architecture
 
-The Windows launcher selects vehicle profiles, input mode, camera, opponent behavior and rendering quality. `config/vehicles.json` registers the V27 engineering robot and the supplied heavy 42 mm firing vehicle. Both use the same normal-load-bounded omni drive, with model-specific wheel radius, direction signs and local up axis.
+The Windows launcher selects vehicle profiles, input mode, camera, opponent behavior and rendering quality. `config/vehicles.json` registers the V27 engineering robot and the supplied heavy 42 mm firing vehicle. Both use a four-motor Mecanum approximation with model-specific wheel radii, direction signs, acceleration limits and local up axes.
 
-The launcher starts a MuJoCo publisher at 125 Hz with two 4 ms physics steps per update. While a projectile is in flight or a training cell is held, it uses four 2 ms steps, with contact inspection after each step during projectile flight. UE sends keyboard commands and arm targets to UDP 45101. MuJoCo sends chunked RMUE frames to UDP 45100, including referee records 100–113 (HP, combat statistics, core angles, revival progress, synchronization timers and insertion alignment). UE renders the poses and maintains the camera and HUD. Field mechanics, resource units, training grasp, damage and drive forces are owned by MuJoCo. Unchanged actor transforms are skipped and control-zone samples are accumulated at 20 Hz.
+The launcher starts a MuJoCo publisher at 125 Hz with two 4 ms physics steps per update. While a projectile is in flight or a training cell is held, it uses four 2 ms steps, with contact inspection after each step during projectile flight. UE sends keyboard commands and arm targets to UDP 45101. MuJoCo sends chunked RMUE frames to UDP 45100, including referee records 100–115 (HP, combat statistics, core angles, revival progress, synchronization timers, insertion alignment and chassis power). UE renders the poses and maintains the camera and HUD. Field mechanics, resource units, training grasp, damage and drive forces are owned by MuJoCo. Unchanged actor transforms are skipped and control-zone samples are accumulated at 20 Hz.
 
 The serial reader is read-only. Feetech ID 1–6 drive the arm. ID 7 is logged for diagnostics; G controls opening and closing. J1, J2, J4 and J6 use negative encoder direction signs for the calibrated controller. The physical zero reference and COM number remain local to each machine.
 
@@ -16,6 +16,16 @@ The V27 HTML firmware command limits, transformed by `CAD_FOLD_RAD + CAD_SIGN * 
 | J4 | −179.91 to +179.91 |
 | J5 | −90 to +90 |
 | J6 | Continuous |
+
+## Chassis and power
+
+`bridge/chassis.py` converts the wheel servos to torque motors when a practice round starts. At each control tick it reads the last solved normal forces and calculates a load-weighted contact point for each tire. Wheel slip along the roller's driven direction produces a shear force limited by the surface friction and wheel load. The force and corresponding moment act on the wheel. This approximates the rollers without simulating individual roller bearings. A low-speed brake holds position within 30 mm. The heavy vehicle uses reduced yaw shear for stability with its freely rotating turret.
+
+The estimated chassis load in watts is `3 + sum(max(0, torque * speed) / 0.82 + 2.2 * torque²)` with wheel torque in N·m and angular speed in rad/s. The training capacitor uses 4 F, a 24 V maximum and a 12 V converter cutoff, giving 864 J of usable energy. Charging draws up to 26 W once the referee buffer is full. The converter supplies up to 125 W on discharge, with 92% efficiency in each direction. Braking does not regenerate energy. These are simulation assumptions pending measurements.
+
+Each car integrates its own meter in simulation time, splitting control intervals at exact 100 ms boundaries. The 60 J buffer integrates the difference between the referee limit and metered power. Depletion removes motor torque for five seconds. Contact and inertia continue during cutoff. Paid revival doubles the 50 W limit for four seconds.
+
+Records 114 and 115 encode player and opponent input watts, buffer joules and usable capacitor percent in the decoded UE position fields. Bit 0 marks a valid record. Bits 1–4 indicate sprint, charge, discharge and power bonus. Bits 5–10 contain remaining cutoff time in tenths of a second. Bits 11–13 indicate tipped, recovery active and drive disabled. Input bit 21 requests a training-only recovery force and torque after a 0.7 s hold.
 
 ## Adding a vehicle
 
@@ -37,6 +47,8 @@ python verify/arm_alignment.py
 python verify/resource_checks.py
 python verify/assembly_checks.py
 python verify/practice_checks.py
+python verify/chassis_checks.py
+python verify/handling_checks.py
 python verify/practice_loopback.py
 python verify/core_clearance.py
 python verify/heavy_checks.py

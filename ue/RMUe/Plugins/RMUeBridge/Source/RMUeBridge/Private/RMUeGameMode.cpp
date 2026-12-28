@@ -439,8 +439,8 @@ void ARMUeOverlay::DrawHUD()
         Panel(X-435*S,Y-235*S,870*S,470*S,Ink,Blue);
         Text(TEXT("CONTROL REFERENCE"),X,Y-218*S,White,1.55f*S,true);
         Text(P->IsHeavyVehicle()?TEXT("F1  CLOSE  /  Heavy vehicle 42 mm training"):TEXT("F1  CLOSE  /  Keyboard grip is active in both input modes"),X,Y-185*S,Mint,.88f*S,true);
-        const TCHAR* LeftKeys[]={TEXT("W A S D"),TEXT("Q / E"),TEXT("SHIFT"),TEXT("G / hold K"),TEXT("P / SHIFT+P"),TEXT("1-6 / [ ]"),TEXT("H")};
-        const TCHAR* LeftInfo[]={TEXT("Move chassis"),TEXT("Rotate chassis"),TEXT("Boost movement"),TEXT("Grip toggle / light grip"),
+        const TCHAR* LeftKeys[]={TEXT("W A S D"),TEXT("Q / E"),TEXT("SHIFT / R"),TEXT("G / hold K"),TEXT("P / SHIFT+P"),TEXT("1-6 / [ ]"),TEXT("H")};
+        const TCHAR* LeftInfo[]={TEXT("Move chassis"),TEXT("Rotate chassis"),TEXT("Boost / hold to recover"),TEXT("Grip toggle / light grip"),
             TEXT("Cell / assisted cell"),TEXT("Select / jog joint (keyboard)"),TEXT("Home arm (keyboard)")};
         if (P->IsHeavyVehicle())
         {
@@ -493,10 +493,33 @@ void ARMUeOverlay::DrawHUD()
     const TCHAR* Modes[]={TEXT("STEREO L"),TEXT("CHASE"),TEXT("STEREO R"),TEXT("OBSERVER"),
         TEXT("BASE"),TEXT("RUNE"),TEXT("OUTPOST"),TEXT("RESOURCE"),TEXT("CORE"),TEXT("CELL SOCKET")};
     const float L=23*S,Top=H-115*S;
+    const uint16 Drive=State->DriveFlags[0];
+    const int Trip=(Drive>>5)&63;
+    const int WattsLimit=(Drive&16)?100:50;
+    const bool bOver=State->ChassisWatts[0]>WattsLimit+.01f;
+    const FLinearColor DriveColor=Trip?Red:bOver?Gold:Mint;
+    const float EnergyTop=Top-(P->IsHeavyVehicle()?84.f:119.f)*S;
+    Panel(L,EnergyTop,245*S,79*S,Ink,DriveColor);
+    const FString DriveInfo=Trip ? FString::Printf(TEXT("CUT  %.1fs"),Trip*.1f) :
+        (Drive&4096)?TEXT("RESCUE"):(Drive&2048)?TEXT("TIPPED"):(Drive&8192)?TEXT("OFF"):
+        (Drive&8)?TEXT("ASSIST"):(Drive&4)?TEXT("CHARGE"):bOver?TEXT("OVER"):TEXT("READY");
+    Text(FString::Printf(TEXT("POWER   %.0f / %d W"),State->ChassisWatts[0],WattsLimit),
+         L+12*S,EnergyTop+9*S,White,.84f*S);
+    Text(DriveInfo,L+163*S,EnergyTop+9*S,DriveColor,.78f*S);
+    auto Meter=[&](float Row,const TCHAR* Label,float Value,float Limit,const FString& Units,FLinearColor C)
+    {
+        const float Ty=EnergyTop+Row*S;
+        Text(Label,L+12*S,Ty,Dim,.74f*S);
+        DrawRect(FLinearColor(.11,.17,.23,1),L+71*S,Ty+5*S,105*S,5*S);
+        DrawRect(C,L+71*S,Ty+5*S,105*S*FMath::Clamp(Value/Limit,0.f,1.f),5*S);
+        Text(Units,L+185*S,Ty,White,.75f*S);
+    };
+    Meter(32,TEXT("BUFFER"),State->BufferJ[0],60,FString::Printf(TEXT("%.1f J"),State->BufferJ[0]),State->BufferJ[0]<15?Red:Gold);
+    Meter(54,TEXT("CAP"),State->CapPercent[0],100,FString::Printf(TEXT("%.0f%%"),State->CapPercent[0]),State->CapPercent[0]<12?Gold:Mint);
     Panel(L,Top,245*S,92*S,Ink,Mint);
     const TCHAR* ViewMode=P->IsHeavyVehicle()&&P->ViewIndex==0?TEXT("GUN SIGHT"):Modes[P->ViewIndex];
     Text(FString::Printf(TEXT("%s   /   %.2f m/s%s"),ViewMode,P->Speed,
-         P->IsSprinting()?TEXT("  FAST"):TEXT("")),L+12*S,Top+11*S,White,.88f*S);
+         (Drive&2)&&!Trip?TEXT("  FAST"):TEXT("")),L+12*S,Top+11*S,White,.88f*S);
     Text(P->IsHeavyVehicle()?FString::Printf(TEXT("YAW %+.1f   PITCH %+.1f"),State->JointAngle[0],State->JointAngle[1]):
         FString::Printf(TEXT("J%d   %+.1f deg     %s"),P->GetJoint(),State->JointAngle[P->GetJoint()-1],Flags&1024?TEXT("OPEN"):TEXT("CLOSED")),L+12*S,Top+37*S,Dim,.85f*S);
     Text(P->IsHeavyVehicle()?FString::Printf(TEXT("HEAT %d/300  %s  SHOTS %d"),State->Heat[0],State->bOverheated[0]?TEXT("LOCK"):TEXT(""),State->Shots[0]):
@@ -581,6 +604,13 @@ void ARMUeOverlay::DrawHUD()
     Mark(A,White,10);
     Mark(A,Red,8);
     if (P->Rival.IsValid()) { Mark(B,White,10); Mark(B,Blue,8); }
+    if (Trip || (Drive&6144))
+    {
+        Panel(X-146*S,Y+64*S,292*S,31*S,Ink,Red);
+        Text(Trip ? FString::Printf(TEXT("CHASSIS OFF   %.1f s"),Trip*.1f) :
+             (Drive&4096)?TEXT("RECOVERING   /   HOLD R"):State->bCompetition?TEXT("VEHICLE TIPPED"):TEXT("TIPPED   /   HOLD R TO RECOVER"),
+             X,Y+72*S,White,.86f*S,true);
+    }
     if (P->ViewIndex<3)
     {
         DrawRect(Mint,X-1,Y-1,3,3);

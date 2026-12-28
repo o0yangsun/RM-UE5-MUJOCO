@@ -161,6 +161,7 @@ void ARMUePosePawn::Tick(float DeltaSeconds)
     if (PC != nullptr)
     {
         const bool bShift=PC->IsInputKeyDown(EKeys::LeftShift) || PC->IsInputKeyDown(EKeys::RightShift);
+        Keys = PC->IsInputKeyDown(EKeys::R) ? Keys | (1<<21) : Keys & ~(1<<21);
         Keys = !bHeavyVehicle && PC->IsInputKeyDown(EKeys::K) ? Keys | (1<<20) : Keys & ~(1<<20);
         Keys = bShift ? Keys | 32768 : Keys & ~32768;
         if (bHeavyVehicle)
@@ -395,6 +396,8 @@ void ARMUePosePawn::RunTrial()
         if (Time>15.5) FPlatformMisc::RequestExit(false);
         return;
     }
+    if (Time>=2.4 && Time<3.08) Keys|=32769;
+    else Keys&=~32769;
     struct Step { double At; int View; int Input; const TCHAR* Name; };
     const Step Steps[]={
         {.2,0,0,nullptr},{.45,0,0,TEXT("Controls")},{.7,0,0,nullptr},
@@ -433,7 +436,10 @@ void ARMUePosePawn::RunTrial()
         {
             UE_LOG(LogTemp,Display,TEXT("[RMUE] field %s flags=%d arm=%d bodies=%d training=%d"),StepNow.Name,
                    R->Station,R->Progress,R->GetBodiesPerFrame(),R->TrainingCellState);
-            FScreenshotRequest::RequestScreenshot(FString(TEXT("Field28"))+StepNow.Name,false,false);
+            if (StepNow.At==3.)
+                UE_LOG(LogTemp,Display,TEXT("[RMUE] drive sample watts=%.2f buffer=%.2f cap=%.2f state=%d"),
+                       R->ChassisWatts[0],R->BufferJ[0],R->CapPercent[0],R->DriveFlags[0]);
+            FScreenshotRequest::RequestScreenshot(FString(TEXT("Field28"))+StepNow.Name,true,false);
         }
     }
     if (Time>64) FPlatformMisc::RequestExit(false);

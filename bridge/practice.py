@@ -17,6 +17,7 @@ from field_layout import TRAIN_CELL,NORMAL
 from vehicle_profiles import resolve_vehicle
 from heavy_weapon import ProjectilePool,projectile_xml,BALL_COUNT,BALL_WIRE_START
 from cell_handling import Handling
+from chassis import WheelDrive
 from combat import Referee,add_robot_armor
 
 HEAVY_WHEELS=[f"Link_wheel{i}" for i in range(1,5)]
@@ -176,6 +177,14 @@ class Round:
         if self.training_cell and self.training_cell.visible and not self.training_cell.held and data.eq_active[self.training_cell.park]:
             self.training_cell.visible=False
         self.referee.update(data)
+        for team,driver in enumerate((self.player,self.bot)):
+            driver.chassis.enabled=(self.referee.alive(team) or
+                self.referee.result<0 and data.time<self.referee.disengage_until[team])
+            power=driver.chassis.power
+            power.advance(data.time)
+            power.limit=min(200.,power.LIMIT_W*2) if data.time<self.referee.boost_until[team] else power.LIMIT_W
+        self.player.chassis.righting(data,connected and not self.field.competition
+                                     and bool(keys & cc.KEY_RESCUE) and not any(k is not None for k in self.field.mounted))
         if self.opponent_mode=="patrol" and self.referee.alive(1):
             self.bot.auto(data)
         else:
@@ -183,8 +192,6 @@ class Round:
         alive=self.referee.alive(0) and self.field.left>0
         allowed=alive or self.referee.result<0 and data.time<self.referee.disengage_until[0]
         drive_keys=keys if allowed else 0
-        if alive and data.time<self.referee.boost_until[0]:
-            drive_keys|=cc.KEY_SPRINT
         self.player.apply(data,drive_keys,joints if allowed else self.player.held_targets(data),grip)
         if self.training_cell:
             cell=self.training_cell
@@ -488,7 +495,7 @@ def make_driver(model,prefix):
     return HeavyDrive(model,prefix) if is_heavy(model,prefix) else Drive(model,prefix)
 
 class Drive(cc.CarController):
-    """Equivalent planar drive, bounded by the last solved normal load per wheel."""
+    """Engineering controls and load-dependent Mecanum drive."""
     def __init__(self, model, prefix):
         super().__init__(model, prefix)
         self.heavy=False
@@ -511,6 +518,7 @@ class Drive(cc.CarController):
         self.heading = 0.
         self.patrol = 1
         self.grip_target = 0.
+        self.chassis=WheelDrive(self)
 
     def reset_pose(self, data):
         for a, angle in zip(self.arm_acts, STOW):
@@ -539,7 +547,9 @@ class Drive(cc.CarController):
         l = int(bool(keys & cc.KEY_A)) - int(bool(keys & cc.KEY_D))
         r = int(bool(keys & cc.KEY_Q)) - int(bool(keys & cc.KEY_E))
         scale = max(1., math.hypot(f, l))
-        boost=1.65 if keys & cc.KEY_SPRINT else 1.
+        power=self.chassis.power
+        self.chassis.sprinting=bool(keys & cc.KEY_SPRINT and (f or l) and self.chassis.enabled and not power.remaining and power.energy>0.)
+        boost=1.+.65*min(1.,power.fraction/.12) if self.chassis.sprinting else 1.
         self.drive(data, f*.95*boost/scale, l*.80*boost/scale, r*1.8)
 
     def auto(self, data):
@@ -552,34 +562,7 @@ class Drive(cc.CarController):
         self.drive(data, .53*self.patrol, max(-.6,min(.6, 3*(-2.45-y))), 0.)
 
     def drive(self, d, vx, vy, wz):
-        self.loads.fill(0)
-        for k, (a,b) in enumerate(d.contact.geom):
-            j = self.wheel_index.get(a, self.wheel_index.get(b))
-            if j is not None and abs(d.contact.frame[k,2]) > .55:
-                mj.mj_contactForce(self.model, d, k, self.wrench)
-                self.loads[j] += max(0.,self.wrench[0])
-        yaw = self._yaw(d.qpos[self.q+3:self.q+7])
-        c,s = math.cos(yaw), math.sin(yaw)
-        wx, wy = d.qvel[self.v:self.v+2]
-        # Local angular velocity projected on world up, including model's -90deg roll.
-        self.yaw_rate = d.xmat[self.base,6:9] @ d.qvel[self.v+3:self.v+6]
-        if wz or self.loads.sum() < 1:
-            self.heading = yaw
-        err = math.remainder(self.heading-yaw, math.tau)
-        turn = max(-9.,min(9., 12*(wz-self.yaw_rate)+24*err))
-        up=d.xmat[self.base].reshape(3,3)@self.local_up
-        ax = 19*(c*vx-s*vy-wx) - 9.81*up[0]
-        ay = 19*(s*vx+c*vy-wy) - 9.81*up[1]
-        for j, (body, act, sign, side,spin) in enumerate(zip(
-                self.wheels, self.wheel_acts, self.strafe,self.sides,self.spin)):
-            limit=40. if self.heavy else 25.
-            d.ctrl[act] = max(-limit,min(limit,spin*(vx+sign*vy-side*self.lever*wz)/self.radius))
-            x,y = d.xpos[body,:2] - d.xpos[self.base,:2]
-            fx = self.mass*.25*ax - y*turn/.348
-            fy = self.mass*.25*ay + x*turn/.348
-            gain = min(1., .8*self.loads[j]/max(1e-8,math.hypot(fx,fy)))
-            d.xfrc_applied[body,0] = fx*gain
-            d.xfrc_applied[body,1] = fy*gain
+        self.chassis.drive(d,vx,vy,wz)
 
 
 class HeavyDrive(Drive):
