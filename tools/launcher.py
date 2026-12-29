@@ -112,7 +112,7 @@ class Launcher:
         self.opponent.set(self.profiles[self.default]["name"])
         self.choice(left,"红方操作车辆",self.player,[p["name"] for p in self.profiles.values() if "player" in p["roles"]])
         self.choice(left,"蓝方训练车辆",self.opponent,[p["name"] for p in self.profiles.values() if "opponent" in p["roles"]])
-        self.choice(left,"蓝方行为",self.motion,["巡航","静止"])
+        self.choice(left,"蓝方行为",self.motion,["巡航","静止","机动对抗"])
         self.vehicle_description=tk.Label(left,fg=DIM,bg=PANEL,justify="left",wraplength=360,font=("Microsoft YaHei UI",9))
         self.vehicle_description.pack(anchor="w",padx=18,pady=(14,5))
         self.preview=tk.Label(left,bg=PANEL)
@@ -173,7 +173,7 @@ class Launcher:
     def command(self):
         result=[sys.executable,"-B","-X","utf8","-u",str(ROOT/"tools/run_rm.py"),
                 "--player-vehicle",self.names[self.player.get()],"--opponent-vehicle",self.names[self.opponent.get()],
-                "--opponent-mode","patrol" if self.motion.get()=="巡航" else "stationary",
+                "--opponent-mode",{"巡航":"patrol","静止":"stationary","机动对抗":"sparring"}[self.motion.get()],
                 "--camera","chase" if self.camera.get()=="第三人称跟随" else "stereo"]
         if self.control.get()=="实物控制器": result.append("--controller")
         if self.quality.get()=="性能优先": result.append("--fast")
@@ -210,6 +210,8 @@ def main():
         assert len(app.tabs.tabs())==2 and "engineer_v27" in app.command()
         app.motion.set("静止");app.camera.set("第三人称跟随")
         assert "stationary" in app.command() and "chase" in app.command()
+        app.motion.set("机动对抗")
+        assert "sparring" in app.command()
         app.competition.set(True)
         assert "--competition" in app.command()
         if "heavy_42mm" in app.profiles:

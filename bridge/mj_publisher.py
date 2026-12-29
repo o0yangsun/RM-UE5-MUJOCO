@@ -62,7 +62,7 @@ def main() -> int:
     ap.add_argument("--controller-config", type=Path, help="read-only Feetech seven-axis controller")
     ap.add_argument("--player-vehicle",default="engineer_v27")
     ap.add_argument("--opponent-vehicle",default="engineer_v27")
-    ap.add_argument("--opponent-mode",choices=("patrol","stationary"),default="patrol")
+    ap.add_argument("--opponent-mode",choices=("patrol","stationary","sparring"),default="patrol")
     ap.add_argument("--competition",action="store_true",help="enforce competition core level unlock timing")
     args = ap.parse_args()
 

@@ -18,6 +18,7 @@ from vehicle_profiles import resolve_vehicle
 from heavy_weapon import ProjectilePool,projectile_xml,BALL_COUNT,BALL_WIRE_START
 from cell_handling import Handling
 from chassis import WheelDrive
+from opponent import Sparring
 from combat import Referee,add_robot_armor
 
 HEAVY_WHEELS=[f"Link_wheel{i}" for i in range(1,5)]
@@ -140,6 +141,7 @@ class Round:
         self.player=make_driver(model,"robot/")
         self.bot=make_driver(model,"bot/")
         self.opponent_mode=opponent_mode
+        self.sparring=Sparring() if opponent_mode=="sparring" else None
         for driver in (self.player,self.bot):
             driver.reset_pose(data)
         self.field=Field(model,data,competition)
@@ -193,7 +195,9 @@ class Round:
             power.limit=min(200.,power.LIMIT_W*2) if data.time<self.referee.boost_until[team] else power.LIMIT_W
         self.player.chassis.righting(data,connected and not self.field.competition
                                      and bool(keys & cc.KEY_RESCUE) and not any(k is not None for k in self.field.mounted))
-        if self.opponent_mode=="patrol" and self.referee.alive(1):
+        if self.sparring:
+            self.sparring.move(self,data)
+        elif self.opponent_mode=="patrol" and self.referee.alive(1):
             self.bot.auto(data)
         else:
             self.bot.drive(data,0.,0.,0.)
@@ -217,10 +221,13 @@ class Round:
             self.projectiles.step(data,keys if connected and alive else 0)
         if self.opponent_projectiles:
             fire=0
-            if self.opponent_mode=="patrol" and self.field.started is not None and self.referee.alive(1) and self.referee.alive(0):
+            if self.opponent_mode!="stationary" and self.field.started is not None and self.referee.alive(1) and self.referee.alive(0):
                 origin=data.site_xpos[self.opponent_projectiles.site]
                 target=self.referee.aim_target(data,0,origin)
-                if self.bot.aim_at(data,origin,target) and data.time-self.opponent_projectiles.last_fire>=1.:
+                ready=self.bot.aim_at(data,origin,target)
+                interval=.65 if self.sparring else 1.
+                if (ready and data.time-self.opponent_projectiles.last_fire>=interval
+                        and (not self.sparring or self.sparring.may_fire(self.referee))):
                     fire=1<<18
             self.opponent_projectiles.step(data,fire)
 

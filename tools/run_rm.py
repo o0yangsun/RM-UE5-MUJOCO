@@ -33,7 +33,7 @@ def main():
     parser.add_argument("--ue",type=Path)
     parser.add_argument("--player-vehicle",default="engineer_v27")
     parser.add_argument("--opponent-vehicle",default="engineer_v27")
-    parser.add_argument("--opponent-mode",choices=("patrol","stationary"),default="patrol")
+    parser.add_argument("--opponent-mode",choices=("patrol","stationary","sparring"),default="patrol")
     parser.add_argument("--competition",action="store_true",help="use rulebook core difficulty unlocks")
     parser.add_argument("--camera",choices=("stereo","chase"),default="stereo")
     parser.add_argument("--skip-intro",action="store_true")
