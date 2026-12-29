@@ -116,4 +116,20 @@ tick(r,188)
 assert r.fort_progress[1]>4
 tick(r,190)
 assert r.fort_progress[1]==0
-print("PASS local shops, central exclusivity, fortress cooling, reserve and grace")
+d.xpos[game.player.base,:2]=[7.45,0]
+for i in range(1,102):
+    tick(r,190+i*.1)
+assert game.field.open[0]
+print("PASS local shops, central exclusivity, fortress cooling, reserve, grace and base exposure")
+
+game,r=reset()
+r.coins[0]=149
+assert not r.order(0,0) and r.ammo_due[0] is None
+r.coins[0]=150
+assert r.order(0,0) and r.coins[0]==0
+assert not r.order(0,0,True)
+tick(r,6)
+assert r.ammo[0]==10
+r.result=1
+assert not r.order(0,8)
+print("PASS insufficient funds, exact balance and post-match lock")

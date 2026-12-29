@@ -192,6 +192,7 @@ def main() -> int:
         while True:
             if ctrl_sock is not None:
                 got = None
+                order_pulses = 0
                 for _ in range(64):
                     try:
                         pkt, _ = ctrl_sock.recvfrom(256)
@@ -201,13 +202,20 @@ def main() -> int:
                     if decoded:
                         rx_pkts += 1
                         got = decoded
+                        order_pulses |= decoded[0]&((1<<22)|(1<<23))
                 if got:
                     cur_keys, cur_joints = got
+                    cur_keys |= order_pulses
                     last_command = time.perf_counter()
                     last_grip = cur_keys & 64
                 elif time.perf_counter() - last_command > .2:
                     cur_keys = last_grip
                 if training:
+                    # Starting a timed storage drill with P must start the clock
+                    # even when the chassis never leaves the spawn point.
+                    if training.field.started is None and ((drill and cur_keys&CC.KEY_SPAWN)
+                            or (args.competition and training.player.heavy and cur_keys&(1<<22))):
+                        cur_keys |= training.field.START
                     resetting = bool(cur_keys & 128)
                     if resetting and not reset_down:
                         training = practice.Round(model,data,args.opponent_mode,args.competition)

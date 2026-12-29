@@ -99,6 +99,8 @@ def configure_motors(model,acts,radius):
 class WheelDrive:
     def __init__(self,driver):
         self.car=driver
+        self.watch=np.zeros(driver.model.ngeom,dtype=bool)
+        self.watch[list(driver.wheel_index)]=True
         self.dofs=configure_motors(driver.model,driver.wheel_acts,driver.radius)
         self.torque=np.zeros(4)
         self.slip=np.zeros(4)
@@ -160,7 +162,10 @@ class WheelDrive:
         self.points.fill(0.)
         self.normals.fill(0.)
         self.grip.fill(0.)
-        for k,(a,b) in enumerate(d.contact.geom):
+        pairs=d.contact.geom
+        # Preserve MuJoCo contact order and indices for force queries.
+        for k in np.flatnonzero(self.watch[pairs[:,0]] | self.watch[pairs[:,1]]):
+            a,b=pairs[k]
             j=car.wheel_index.get(a)
             other=b
             if j is None:

@@ -27,6 +27,8 @@ class ProjectilePool:
         self.bodies=[model.body(prefix+f"ball{i}").id for i in range(BALL_COUNT)]
         self.geoms=[model.geom(prefix+f"ballgeom{i}").id for i in range(BALL_COUNT)]
         self.indices={g:i for i,g in enumerate(self.geoms)}
+        self.watch=np.zeros(model.ngeom,dtype=bool)
+        self.watch[self.geoms]=True
         joints=[model.joint(prefix+f"ballfree{i}") for i in range(BALL_COUNT)]
         self.q=[j.qposadr[0] for j in joints]
         self.v=[j.dofadr[0] for j in joints]
@@ -76,7 +78,10 @@ class ProjectilePool:
             self.prior_velocity[i]=d.qvel[self.v[i]:self.v[i]+3]
 
     def inspect_contacts(self,d):
-        for j,(a,b) in enumerate(d.contact.geom):
+        pairs=d.contact.geom
+        # Preserve MuJoCo contact order and indices for force queries.
+        for j in np.flatnonzero(self.watch[pairs[:,0]] | self.watch[pairs[:,1]]):
+            a,b=pairs[j]
             i=self.indices.get(a)
             other=b
             if i is None:

@@ -9,6 +9,7 @@ from scipy.spatial.transform import Rotation
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"bridge"))
 import practice as p
+from drills import Drill
 from field_layout import FRAME,PEG,ORIGINS,TRAIN_CELL
 from rmuc_field import CORE_LEVELS,SOCKET_MOUTH,Field
 
@@ -18,6 +19,8 @@ def main():
     data=mj.MjData(model)
     round_=p.Round(model,data,"stationary")
     field=round_.field
+    task=Drill('assemble')
+    field.started=data.time
     field.level[0]=3
     field.target[0]=True
     field.command_core(0,CORE_LEVELS[3])
@@ -152,6 +155,8 @@ def main():
     assert not cell.held
     run(1,64|Field.CONFIRM)
     assert field.events==[(0,3)]
+    task.update(round_,data.time)
+    assert task.status==2 and task.elapsed<180
     print("PASS engineer actuators insert, lift, flip, Q sweep and confirm",flush=True)
 
 

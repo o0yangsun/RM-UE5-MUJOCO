@@ -8,6 +8,7 @@ import numpy as np
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"bridge"))
 import practice as p
+from drills import Drill
 import car_control as cc
 from heavy_weapon import FIRE,BALL_SPEED,BALL_WIRE_START
 
@@ -104,6 +105,9 @@ def main():
     assert r.referee.hp==[600,200] and r.referee.damage==[200,0]
     assert not r.flags[BALL_WIRE_START]&1
     run(FIRE,125,aim)
+    task=Drill('hits')
+    task.update(r,d.time)
+    assert task.status==2 and task.elapsed<60
     assert 2<=pool.shots<=5 and r.referee.kills[0]==1 and r.referee.hp[1]==0
     r=p.Round(m,d)
     r.update(d,0)

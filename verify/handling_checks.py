@@ -7,6 +7,7 @@ import numpy as np
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"bridge"))
 import practice as p
+from drills import Drill
 import car_control as cc
 from field_layout import TRAIN_CELL
 from rmuc_field import CELL_CONTACTS
@@ -17,6 +18,8 @@ def check_tray(m,side):
     r=p.Round(m,d,"stationary")
     c=r.training_cell
     drv=r.player
+    task=Drill("store")
+    r.field.started=d.time
     tray=m.geom("robot/store_"+side+"_tray").id
     right=side=="right"
     # Initial pose above this tray. From here, use only the six position
@@ -47,6 +50,7 @@ def check_tray(m,side):
             angles[:]=np.clip(angles+np.clip(.07*delta,-.006,.006),actual-.08,actual+.08)
             r.control(d,keys,angles)
             r.advance(d,2)
+            task.update(r,d.time)
             assert not d.eq_active[c.weld] and not d.warning.number.any()
         return T.T@(d.xpos[c.body]-d.geom_xpos[tray])
 
@@ -62,6 +66,7 @@ def check_tray(m,side):
     for z in np.linspace(.09,.21,30):
         move(z,12,64)
     resting=move(.21,80,64)
+    assert task.status==2 and task.elapsed<90
     assert r.handling.slots[int(right)]==TRAIN_CELL and abs(resting[2]-.081)<.004
     assert r.handling.flags() & (8<<int(right))
     move(.21,1,cc.KEY_SPAWN|64)

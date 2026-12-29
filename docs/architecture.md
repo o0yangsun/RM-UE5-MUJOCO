@@ -2,7 +2,7 @@
 
 The Windows launcher selects vehicle profiles, input mode, camera, opponent behavior and rendering quality. `config/vehicles.json` registers the V27 engineering robot and the supplied heavy 42 mm firing vehicle. Both use a four-motor Mecanum approximation with model-specific wheel radii, direction signs, acceleration limits and local up axes.
 
-The launcher starts a MuJoCo publisher at 125 Hz with two 4 ms physics steps per update. While a projectile is in flight or a training cell is held, it uses four 2 ms steps, with contact inspection after each step during projectile flight. UE sends keyboard commands and arm targets to UDP 45101. MuJoCo sends chunked RMUE frames to UDP 45100, including referee records 100–115 (HP, combat statistics, core angles, revival progress, synchronization timers, insertion alignment and chassis power). UE renders the poses and maintains the camera and HUD. Field mechanics, resource units, training grasp, damage and drive forces are owned by MuJoCo. Unchanged actor transforms are skipped and control-zone samples are accumulated at 20 Hz.
+The launcher starts a MuJoCo publisher at 125 Hz with two 4 ms physics steps per update. While a projectile is in flight or a training cell is held, it uses four 2 ms steps, with contact inspection after each step during projectile flight. UE sends keyboard commands and arm targets to UDP 45101. MuJoCo sends chunked RMUE frames to UDP 45100, including referee records 100–120 (HP, combat statistics, core angles, revival progress, synchronization timers, insertion alignment and chassis power). UE renders the poses and maintains the camera and HUD. Field mechanics, resource units, training grasp, damage and drive forces are owned by MuJoCo. Unchanged actor transforms are skipped and control-zone samples are accumulated at 20 Hz.
 
 The serial reader is read-only. Feetech ID 1–6 drive the arm. ID 7 is logged for diagnostics; G controls opening and closing. J1, J2, J4 and J6 use negative encoder direction signs for the calibrated controller. The physical zero reference and COM number remain local to each machine.
 
@@ -26,6 +26,21 @@ The estimated chassis load in watts is `3 + sum(max(0, torque * speed) / 0.82 + 
 Each car integrates its own meter in simulation time, splitting control intervals at exact 100 ms boundaries. The 60 J buffer integrates the difference between the referee limit and metered power. Depletion removes motor torque for five seconds. Contact and inertia continue during cutoff. Paid revival doubles the 50 W limit for four seconds.
 
 Records 114 and 115 encode player and opponent input watts, buffer joules and usable capacitor percent in the decoded UE position fields. Bit 0 marks a valid record. Bits 1–4 indicate sprint, charge, discharge and power bonus. Bits 5–10 contain remaining cutoff time in tenths of a second. Bits 11–13 indicate tipped, recovery active and drive disabled. Input bit 21 requests a training-only recovery force and torque after a 0.7 s hold.
+
+## Match telemetry, drills and review
+
+Input bits 22 and 23 request an ammunition purchase and remote healing on a rising edge. The launcher keeps open practice separate from competition purchases. The installed 42 mm launcher uses a 16.5 m/s ceiling. Its speed lock, persistent lock and thermal lock are independent. The 500 heat boundary follows figure 5-1 in the 2027 rulebook. A round reset clears persistent locks.
+
+| Record | Decoded position fields | Flags after bit 0 |
+| --- | --- | --- |
+| 102–103 | Shots, hits, heat | Thermal lock, persistent lock, then overspeed lock tenths |
+| 116–117 | Remaining allowance, ammo delay, healing delay | Local shop, out of combat, then cumulative purchases |
+| 118–119 | Defense percent, reserve shots, extra cooling | Active location index |
+| 120, optional | Task elapsed seconds, budget seconds, progress | Task index in bits 1–2 and lifecycle state in bits 3–4 |
+
+`--opponent-mode sparring` adds movement and retreat within a bounded lane. Select `--drill store` or `--drill assemble` for the engineer and `--drill hits` for heavy. A drill freezes its outcome at completion or timeout. The referee continues to run until the end of the match. Control points and buff positions are approximate. The arena does not emulate every RFID card.
+
+The launcher writes a temporary numeric trace at 10 Hz and generates a standalone interactive HTML in `reports/` after the game closes. T starts another round inside the same report. A partial last line can be discarded safely. These are local trajectory and status snapshots, so a short transient between samples may be absent.
 
 ## Adding a vehicle
 
@@ -52,10 +67,15 @@ python verify/handling_checks.py
 python verify/practice_loopback.py
 python verify/core_clearance.py
 python verify/heavy_checks.py
+python verify/match_checks.py
+python verify/opponent_checks.py
+python verify/drill_checks.py
+python verify/performance.py
 python verify/sync_checks.py
 python verify/arm_exchange.py
 python tools/launcher.py --self-test
 python tools/run_rm.py --trial
+python tools/run_rm.py --trial --fast --skip-intro --competition --player-vehicle heavy_42mm --opponent-mode sparring --drill hits
 ```
 
 The V27 mathematical reference is stored in `config/arm_v27_reference.json`; an original reference HTML can also be passed to `verify/arm_alignment.py`.
@@ -76,4 +96,10 @@ L4 places the other core on the selected side, sets independent Q targets and ru
 
 ## Heavy vehicle
 
-`assets/heavy/source.urdf` contains the provided link tree. `tools/import_heavy.py` can regenerate the reduced STL meshes and collision MJCF from the original ZIP (requires `fast-simplification`). The input URDF exported both rear tires approximately 436 mm off their joint centers, so the reduction aligns each tire mesh and inertial center to its own wheel plane. `heavy.xml` retains the CAD link transforms, full inertias and turret axes. `tools/extract_armor.py` separates the four real CAD armor modules, stores their meshes in `assets/heavy/armor/`, and `tools/bake_heavy.py` excludes them from the chassis output. UE attaches them independently with numbered faces and dynamic lamp strips. The heavy hit boxes follow the actual inclined faces. The engineer uses the same plate geometry with estimated mounts. `tools/bake_heavy.py` and `tools/bake_field.py` emit indexed vertex and normal data, sharing vertices within smooth face directions and preserving panel creases. Projectiles have 42 mm diameter and 41 g simulated mass and travel at 16 m/s relative to the muzzle. A contact with an active enemy armor face must exceed 8 m/s normal relative velocity to cause 200 damage, subject to a 200 ms debounce per plate. Opponent patrol aims and fires at opposing armor when the round is running. `bridge/combat.py` maintains hit points, heat, damage, revival progress, weakness, invulnerability, coins, control points, base protection, assembly rewards and match result. The training referee models the installed firing module and two vehicles, including terrain proximity as a substitute for gain-point cards. The full ammunition economy and multi-robot referee network remain extensions.
+`assets/heavy/source.urdf` contains the provided link tree. `tools/import_heavy.py` can regenerate the reduced STL meshes and collision MJCF from the original ZIP (requires `fast-simplification`). The input URDF exported both rear tires approximately 436 mm off their joint centers, so the reduction aligns each tire mesh and inertial center to its own wheel plane. `heavy.xml` retains the CAD link transforms, full inertias and turret axes. `tools/extract_armor.py` separates the four real CAD armor modules, stores their meshes in `assets/heavy/armor/`, and `tools/bake_heavy.py` excludes them from the chassis output. UE attaches them independently with numbered faces and dynamic lamp strips. The heavy hit boxes follow the actual inclined faces. The engineer uses the same plate geometry with estimated mounts. `tools/bake_heavy.py` and `tools/bake_field.py` emit indexed vertex and normal data, sharing vertices within smooth face directions and preserving panel creases. Projectiles have 42 mm diameter and 41 g simulated mass and travel at 16 m/s relative to the muzzle. A contact with an active enemy armor face must exceed 8 m/s normal relative velocity to cause 200 damage, subject to a 200 ms debounce per plate. Opponent patrol aims and fires at opposing armor when the round is running. `bridge/combat.py` maintains hit points, heat, damage, revival progress, weakness, invulnerability, coins, control points, base protection, assembly rewards and match result. The training referee models the installed firing module and two vehicles, including terrain proximity as a substitute for gain-point cards. A full multi-robot referee network and physical RFID readers remain extensions.
+
+## Dual-vehicle performance check
+
+Run `python verify/performance.py` from the repository root. After 125 warmup ticks, each scenario measures 625 ticks with active projectiles and a moving opponent. Samples include physics, controls, pose extraction and packet encoding. They exclude disk recording, socket I/O, sleeping and UE rendering. The script reports mean, median, p95, p99 and the count above the 8 ms budget. Compare runs at the same power setting and background load.
+
+The wheel, gripper and projectile handlers preselect relevant geometry pairs before evaluating contacts. The filter preserves solver order and original contact IDs. The full self-check also exercises pickup, both storage trays, force-driven insertion, dual assembly and physical projectile impacts. The heavy competition UE trial separately verifies ordering, delivery, firing and drill state through the actual UDP bridge.

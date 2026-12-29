@@ -126,6 +126,12 @@ def main():
                 time.sleep(0.5)
             if args.trial and game.returncode == 0:
                 log = (PROJECT.parent / "Saved/Logs/RMUe.log").read_text(encoding="utf-8",errors="replace")
+                if heavy and args.competition:
+                    task=3 if args.drill=="hits" else 0
+                    if "ordered ammo wait=" not in log or f"competition ammo=9 shot=1 drill={task}" not in log:
+                        raise RuntimeError("Competition purchase, shot or drill telemetry missing")
+                    print("PASS UE order, delayed delivery, shot and drill telemetry")
+                    return 0
                 if heavy:
                     if any(item not in log for item in ("heavy groups=7 offset=0", "heavy trial shot=", "lamps=76", "signal surfaces=92 materials=5", "core lamp trial READY", "core sync trial READY")):
                         raise RuntimeError("Heavy vehicle UE trial did not validate its model and firing")

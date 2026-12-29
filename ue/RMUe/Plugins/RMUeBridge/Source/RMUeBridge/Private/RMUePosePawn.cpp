@@ -319,6 +319,37 @@ void ARMUePosePawn::RunTrial()
     if (!R || !bConnected) return;
     if (TrialStart<0) TrialStart=SimulationTime;
     const double Time=SimulationTime-TrialStart;
+    if (bHeavyVehicle && R->bCompetition)
+    {
+        if (TrialStage==0 && Time>.25)
+        {
+            PressedSinceSend|=16384;
+            ++TrialStage;
+        }
+        else if (TrialStage==1 && R->bRunning)
+        {
+            PressedSinceSend|=1<<22;
+            ++TrialStage;
+        }
+        else if (TrialStage==2 && R->AmmoWait>0)
+        {
+            UE_LOG(LogTemp,Display,TEXT("[RMUE] ordered ammo wait=%.2f"),R->AmmoWait);
+            ++TrialStage;
+        }
+        else if (TrialStage==3 && R->Ammo==10)
+        {
+            PressedSinceSend|=262144;
+            ++TrialStage;
+        }
+        else if (TrialStage==4 && R->Ammo==9 && R->Shots[0]==1)
+        {
+            UE_LOG(LogTemp,Display,TEXT("[RMUE] competition ammo=9 shot=1 drill=%d"),R->Drill);
+            FScreenshotRequest::RequestScreenshot(TEXT("MatchDrive"),true,false);
+            ++TrialStage;
+        }
+        if (Time>10.) FPlatformMisc::RequestExit(false);
+        return;
+    }
     if (bHeavyVehicle)
     {
         if (TrialStage==0 && Time>1.)

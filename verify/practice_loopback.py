@@ -52,9 +52,11 @@ def check():
                 for channel in (114,115):
                     power,neg_buffer,cap=bodies[channel][1]
                     assert power>=0 and -60.001<=neg_buffer<=0 and 0<=cap<=100.001
+                if .53<t<.55:
+                    assert bodies[120][0]&8, "P must start timed storage before any movement"
                 samples[seq] = (pos,score,(clock>>1)&511, bool(clock&1024),(bodies[44][0]>>6)&7)
                 # Open the base, drive sideways, then disconnect without releasing A.
-                key = (0 if t<.5 else cc.KEY_W | 1024 if t<1.27 else cc.KEY_A if t<2.35
+                key = (0 if t<.5 else cc.KEY_SPAWN if t<.55 else cc.KEY_W | 1024 if t<1.27 else cc.KEY_A if t<2.35
                        else None if t<4.5 else 128 if t<4.75 else 0)
                 if key is not None:
                     rx.sendto(cc.encode(key,STOW),dst)

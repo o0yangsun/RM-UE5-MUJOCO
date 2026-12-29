@@ -536,12 +536,23 @@ void ARMUeOverlay::DrawHUD()
             Text(Buff,L+10*S,YShop-28*S,Mint,.72f*S);
         }
         Panel(L,YShop,245*S,52*S,Ink,Gold);
-        const FString Offer=State->AmmoWait>0 ? FString::Printf(TEXT("IN %.1fs"),State->AmmoWait) :
-            (State->Shop&2)?TEXT("J  +1  $10"):(State->Shop&4)?TEXT("J  +10  $150"):TEXT("IN COMBAT");
+        const bool Local=(State->Shop&2)!=0;
+        const int Quota=100-(State->Shop>>3);
+        const int HealCost=50+(422-State->SecondsLeft)/3;
+        const bool Alive=State->Health[0]>0 && State->MatchResult<0;
+        const FString Offer=!Alive ? FString(TEXT("LOCKED")) :
+            !Local && State->AmmoWait>0 ? FString::Printf(TEXT("IN %.1fs"),State->AmmoWait) :
+            Quota<=0 ? TEXT("QUOTA USED") : !Local && Quota<10 ? TEXT("LOCAL ONLY") :
+            !Local && !(State->Shop&4) ? TEXT("IN COMBAT") :
+            State->Coins[0]<(Local?10:150) ? TEXT("LOW FUNDS") :
+            Local ? TEXT("J  +1  $10") : TEXT("J  +10  $150");
+        const TCHAR* HealState=!Alive ? TEXT("LOCKED") :
+            State->Health[0]>=State->MaxHealth[0] ? TEXT("FULL HP") :
+            !(State->Shop&4) ? TEXT("IN COMBAT") : State->Coins[0]<HealCost ? TEXT("LOW FUNDS") : TEXT("READY");
         Text(P->IsHeavyVehicle()?FString::Printf(TEXT("AMMO %d   %s"),State->Ammo,*Offer):FString(TEXT("FIELD MEDICAL")),
              L+12*S,YShop+5*S,White,.8f*S);
         Text(State->HealWait>0?FString::Printf(TEXT("HEAL IN %.1fs"),State->HealWait):
-             FString::Printf(TEXT("L  HEAL $%d    %s"),50+(422-State->SecondsLeft)/3,State->Shop&4?TEXT("READY"):TEXT("IN COMBAT")),
+             FString::Printf(TEXT("L  HEAL $%d    %s"),HealCost,HealState),
              L+12*S,YShop+27*S,Gold,.76f*S);
     }
     Panel(L,EnergyTop,245*S,79*S,Ink,DriveColor);

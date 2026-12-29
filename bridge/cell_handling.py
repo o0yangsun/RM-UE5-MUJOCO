@@ -13,6 +13,8 @@ class Handling:
         self.pads=[model.geom("robot/pad_"+s).id for s in ("up","down")]
         self.trays=[model.geom("robot/store_"+s+"_tray").id for s in ("left","right")]
         self.sensors={g:i for i,g in enumerate(self.pads+self.trays)}
+        self.watch=np.zeros(model.ngeom,dtype=bool)
+        self.watch[self.pads+self.trays]=True
         self.units={g:k for k,b in self.cells.items()
                     for g in range(model.body_geomadr[b],model.body_geomadr[b]+model.body_geomnum[b])}
         self.force=np.zeros(6)
@@ -29,7 +31,10 @@ class Handling:
         # hit on either end flange must not register as a grasp on the waist.
         forces={}
         self.active=False
-        for i,(a,b) in enumerate(d.contact.geom):
+        pairs=d.contact.geom
+        # Preserve MuJoCo contact order and indices for force queries.
+        for i in np.flatnonzero(self.watch[pairs[:,0]] | self.watch[pairs[:,1]]):
+            a,b=pairs[i]
             if a in self.sensors:
                 idx,k=self.sensors[a],self.units.get(b)
             elif b in self.sensors:
