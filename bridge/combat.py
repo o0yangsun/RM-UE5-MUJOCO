@@ -56,6 +56,10 @@ class Referee:
         self.kills=[0,0]
         self.heat=[0.,0.]
         self.overheated=[False,False]
+        self.speed_until=[-1.,-1.]
+        self.permanent=[False,False]
+        self.clock=0.
+        self.cool_tick=None
         self.base_hp=[10000,10000]
         self.post_hp=[1000,1000]
         self.post_owner=[0,1]
@@ -111,7 +115,8 @@ class Referee:
         return self.hp[team]>0 and self.result<0
 
     def can_fire(self,team):
-        return self.alive(team) and not self.overheated[team] and not self.weak[team]
+        return (self.alive(team) and not self.overheated[team] and not self.weak[team]
+                and not self.permanent[team] and self.clock>=self.speed_until[team])
 
     def logistics(self,team):
         return .5+self.base_hp[team]/20000.
@@ -167,10 +172,17 @@ class Referee:
         self.revive(team,now,True)
         return True
 
-    def fired(self,team,now):
+    def fired(self,team,now,speed=16.):
+        # Relative muzzle speed, excluding chassis and turret motion.
+        if speed>18.:
+            self.permanent[team]=True
+        elif speed>16.5:
+            self.speed_until[team]=now+15.
         self.shots[team]+=1
         self.last_shot[team]=now
         self.heat[team]+=100.
+        if self.heat[team]>=500.:
+            self.permanent[team]=True
         if self.heat[team]>300.:
             self.overheated[team]=True
 
@@ -231,8 +243,12 @@ class Referee:
         now=data.time
         dt=max(0.,now-self.last_tick) if self.last_tick is not None else 0.
         self.last_tick=now
+        self.clock=now
+        tick=math.floor(now*10+1e-8)
+        cycles=0 if self.cool_tick is None else max(0,tick-self.cool_tick)
+        self.cool_tick=tick
         for team in range(2):
-            self.heat[team]=max(0.,self.heat[team]-100.*dt)
+            self.heat[team]=max(0.,self.heat[team]-10.*cycles)
             if self.heat[team]==0.:
                 self.overheated[team]=False
             if self.hp[team]==0 and self.revive_required[team]>0:
@@ -342,7 +358,8 @@ class Referee:
             rows.append(record(114+team,bits,(power.input_w,power.buffer,power.fraction*100)))
             flash=self.hit_plate[team]+1 if data.time-self.received[team]<.20 else 0
             rows.append(record(100+team,1|(flash<<1),(self.hp[team],self.max_hp[team],self.damage[team])))
-            rows.append(record(102+team,1|(int(self.overheated[team])<<1),(self.shots[team],self.hits[team],round(self.heat[team]))))
+            rows.append(record(102+team,1|(int(self.overheated[team])<<1)|
+                               (int(self.permanent[team])<<2)|(math.ceil(max(0,self.speed_until[team]-data.time)*10)<<3),(self.shots[team],self.hits[team],round(self.heat[team]))))
             rows.append(record(104+team,1|(self.kills[team]<<1),(self.base_hp[team],self.post_hp[team],int(self.control[team]))))
             side=1-team
             stage=self.field.stage[side]

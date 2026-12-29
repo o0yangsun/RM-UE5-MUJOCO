@@ -464,6 +464,16 @@ void ARMUeOverlay::DrawHUD()
         }
         return;
     }
+    if (P->IsHeavyVehicle() && P->ViewIndex==0 && State->bOverheated[0])
+    {
+        DrawRect(FLinearColor::Black,0,0,W,H);
+        Text(TEXT("VIDEO OFFLINE   /   BARREL OVERHEAT"),X,Y-68*S,Gold,1.2f*S,true);
+    }
+    if (P->IsHeavyVehicle() && State->SpeedLock[0])
+    {
+        Text(State->SpeedLock[0]<0 ? FString(TEXT("LAUNCHER DISABLED FOR ROUND")) :
+            FString::Printf(TEXT("SPEED LOCK  %.1fs"),State->SpeedLock[0]*.1f),X,Y-100*S,Red,1.f*S,true);
+    }
     const int Left = State->SecondsLeft;
     const bool bStarted = State->bRunning;
     const int Flags=State->Station;

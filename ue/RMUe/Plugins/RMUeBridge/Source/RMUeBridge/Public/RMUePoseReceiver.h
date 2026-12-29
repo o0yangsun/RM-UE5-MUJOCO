@@ -96,6 +96,7 @@ public:
     int32 BaseHealth[2]={10000,10000},PostHealth[2]={1000,1000},ControlScore[2]={0,0};
     int32 CoreStage[2]={0,0},CoreLevel[2]={1,1},Coins[2]={0,0};
     int32 ArmorFlash[2]={0,0};
+    int32 SpeedLock[2]={0,0};
     bool bOverheated[2]={false,false},bCoreMoving[2]={false,false};
     float CoreQ[2]={0,0};
     float CoreGoal[2]={30,30},ReviveLeft[2]={0,0};

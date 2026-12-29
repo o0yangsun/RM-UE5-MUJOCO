@@ -397,6 +397,7 @@ void URMUePoseReceiver::ApplyLatestNow()
         {
             Shots[Team]=FMath::RoundToInt(W->Position.X);Hits[Team]=FMath::RoundToInt(W->Position.Y);
             Heat[Team]=FMath::RoundToInt(W->Position.Z);bOverheated[Team]=(W->Flags&2)!=0;
+            SpeedLock[Team]=(W->Flags&4)?-1:int(W->Flags>>3);
         }
         if (const auto* B=Snapshot.Find(104+Team))
         {

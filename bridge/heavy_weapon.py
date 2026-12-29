@@ -57,7 +57,7 @@ class ProjectilePool:
         self.hit_time[i]=-1.
         self.last_fire=d.time
         self.shots+=1
-        self.referee.fired(self.team,d.time)
+        self.referee.fired(self.team,d.time,BALL_SPEED)
 
     def park(self,d,i):
         d.qpos[self.q[i]:self.q[i]+7]=[-60,i*.12,-8,1,0,0,0]
