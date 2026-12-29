@@ -96,6 +96,7 @@ public:
     int32 BaseHealth[2]={10000,10000},PostHealth[2]={1000,1000},ControlScore[2]={0,0};
     int32 CoreStage[2]={0,0},CoreLevel[2]={1,1},Coins[2]={0,0};
     int32 ArmorFlash[2]={0,0};
+    int32 ActiveZone=0,Defense=0,Reserve=0,ExtraCooling=0;
     int32 Ammo=0,Shop=0;
     float AmmoWait=0,HealWait=0;
     int32 SpeedLock[2]={0,0};

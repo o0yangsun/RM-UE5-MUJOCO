@@ -93,9 +93,16 @@ class Referee:
         self.zone_progress=np.zeros((2,2))
         self.zone_clear=np.zeros((2,2))
         self.fort_progress=[0.,0.]
+        self.fort_last=[-10.,-10.]
+        self.zone=[0,0]
+        self.central=[None,None]
+        self.reserve_spent=[0,0]
+        self.reserve=[0,0]
+        self.bonus_cooling=[0,0]
+        self.protection=[0.,0.]
         self.control_accumulator=0.
         self.zone_points=[[(ORIGINS[45-zone][:2],FRAME[:2,:2]@np.array([(2*zone-1)*.70,0.])) for zone in range(2)],
-                          [(np.array([(2*zone-1)*11.624,0.]),np.array([(2*zone-1)*10.4,0.])) for zone in range(2)]]
+                          [(np.array([(2*zone-1)*11.624,0.]),np.array([(2*zone-1)*7.45,0.])) for zone in range(2)]]
         self.last_tick=None
         self.last_income=0
         self.result=-1 # -1 running, 0 red, 1 blue, 2 draw
@@ -121,7 +128,7 @@ class Referee:
 
     def can_fire(self,team):
         return (self.alive(team) and not self.overheated[team] and not self.weak[team]
-                and (not self.field.competition or not self.drivers[team].heavy or self.ammo[team]>0)
+                and (not self.field.competition or not self.drivers[team].heavy or self.ammo[team]>0 or self.reserve[team]>=10)
                 and not self.permanent[team] and self.clock>=self.speed_until[team])
 
     def rested(self,t,now):
@@ -212,7 +219,11 @@ class Referee:
         elif speed>16.5:
             self.speed_until[team]=now+15.
         if self.field.competition:
-            self.ammo[team]=max(0,self.ammo[team]-1)
+            if self.reserve[team]>=10:
+                self.reserve_spent[team]+=10
+                self.reserve[team]-=10
+            else:
+                self.ammo[team]=max(0,self.ammo[team]-1)
         self.shots[team]+=1
         self.last_shot[team]=now
         self.heat[team]+=100.
@@ -249,7 +260,12 @@ class Referee:
         health=self.hp if kind=="robot" else self.base_hp if kind=="base" else self.post_hp
         if health[team]<=0:
             return False
-        damage=min(health[team],round(ARMOR_DAMAGE*(1-self.defense[owner])))
+        defense=self.defense[owner]
+        if kind=="robot":
+            defense=max(defense,self.protection[team])
+            if self.zone[team]==7:
+                defense-=1.
+        damage=min(health[team],math.floor(ARMOR_DAMAGE*(1-defense)+.5))
         health[team]-=damage
         self.damage[attacker]+=damage
         self.hits[attacker]+=1
@@ -274,19 +290,52 @@ class Referee:
         print(f"[referee] {'RED' if attacker==0 else 'BLUE'} hit {kind} {team} plate {plate} at {speed:.1f} m/s damage={damage} remaining={health[team]}",flush=True)
         return True
 
+    def update_buffs(self,data):
+        """Two separate central cards. Position proxies use figure 5-23."""
+        for i,sign in enumerate((-1,1)):
+            active=[t for t in (0,1) if self.alive(t) and not self.weak[t] and
+                    np.linalg.norm(data.xpos[self.drivers[t].base,:2]-[sign*.70,-sign*.70])<.76]
+            if self.central[i] not in active:
+                self.central[i]=active[0] if len(active)==1 else None
+        for t in (0,1):
+            pos=data.xpos[self.drivers[t].base,:2]*(2*t-1)
+            zone=0
+            if self.alive(t) and not self.weak[t]:
+                if self.in_supply(data,t):
+                    zone=1
+                elif np.linalg.norm(pos-[11.624,0])<1.7:
+                    zone=2
+                elif self.in_owned_post(data,t):
+                    zone=3
+                elif np.linalg.norm(pos-[12.65,-4.7])<1.3:
+                    zone=4
+                elif t in self.central:
+                    zone=5
+                elif self.drivers[t].heavy and self.zone_control[0][t]!=t and np.linalg.norm(pos-[7.45,0])<1.:
+                    zone=6
+                elif self.field.left<=240 and self.zone_control[0][1-t]==t and np.linalg.norm(pos+[7.45,0])<1.:
+                    zone=7
+            self.zone[t]=zone
+            self.protection[t]=.50 if zone in (2,4,6) else .25 if zone==5 else 0.
+            self.local_shop[t]=zone in (1,2,3,4)
+            lost=10000-self.base_hp[t]
+            self.bonus_cooling[t]=min(75,lost//80) if zone==6 else 0
+            self.reserve[t]=max(0,min(500,100+lost//15)-self.reserve_spent[t]) if zone==6 else 0
+
     def update(self,data):
         now=data.time
         dt=max(0.,now-self.last_tick) if self.last_tick is not None else 0.
         self.last_tick=now
         if self.result>=0:
             return
+        if self.field.competition and self.field.started is not None:
+            self.update_buffs(data)
         self.clock=now
         tick=math.floor(now*10+1e-8)
         cycles=0 if self.cool_tick is None else max(0,tick-self.cool_tick)
         self.cool_tick=tick
         for team in range(2):
             if self.field.competition:
-                self.local_shop[team]=self.in_own_zone(data,team) and not self.weak[team]
                 if self.ammo_due[team] is not None and now>=self.ammo_due[team]:
                     self.ammo[team]+=10
                     self.ammo_due[team]=None
@@ -294,7 +343,7 @@ class Referee:
                     if self.alive(team):
                         self.hp[team]=min(self.max_hp[team],self.hp[team]+round(.6*self.max_hp[team]))
                     self.heal_due[team]=None
-            self.heat[team]=max(0.,self.heat[team]-10.*cycles)
+            self.heat[team]=max(0.,self.heat[team]-(10.+self.bonus_cooling[team]/10)*cycles)
             if self.heat[team]==0.:
                 self.overheated[team]=False
             if self.hp[team]==0 and self.revive_required[team]>0:
@@ -345,13 +394,13 @@ class Referee:
             self.control_accumulator=0.
         for team in range(2):
             enemy=1-team
-            sign=2*enemy-1
-            if elapsed>=180 and self.zone_control[0][enemy]==team and self.alive(team) and not self.weak[team] and np.linalg.norm(data.xpos[self.drivers[team].base,:2]-[sign*10.4,0])<1.:
+            if self.zone[team]==7:
                 self.fort_progress[enemy]+=dt
+                self.fort_last[enemy]=now
                 if self.fort_progress[enemy]>=10.:
                     self.field.open[1-enemy]=True
-            else:
-                self.fort_progress[enemy]=max(0.,self.fort_progress[enemy]-dt)
+            elif now-self.fort_last[enemy]>3.:
+                self.fort_progress[enemy]=0.
         if self.field.left==0:
             red=(int(self.control[0]),self.damage[0],self.hp[0])
             blue=(int(self.control[1]),self.damage[1],self.hp[1])
@@ -394,6 +443,8 @@ class Referee:
             return identifier,flags,(x*.01,-y*.01,z*.01),(1.,0.,0.,0.)
         rows=[]
         for team in range(2):
+            rows.append(record(118+team,1|(self.zone[team]<<1),
+                               (100*max(self.defense[team],self.protection[team]),self.reserve[team]//10,self.bonus_cooling[team])))
             status=1|(int(self.local_shop[team])<<1)|(int(self.rested(team,data.time))<<2)
             due=lambda stamp: max(0.,stamp-data.time) if stamp is not None else 0.
             rows.append(record(116+team,status|(self.purchased[team]<<3),

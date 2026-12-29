@@ -513,6 +513,16 @@ void ARMUeOverlay::DrawHUD()
     if (State->bCompetition)
     {
         const float YShop=EnergyTop-56*S;
+        if (State->ActiveZone || State->Defense)
+        {
+            const TCHAR* Zones[]={TEXT("TEAM"),TEXT("SUPPLY"),TEXT("BASE"),TEXT("POST"),TEXT("PEAK"),TEXT("CENTER"),TEXT("FORT"),TEXT("ENEMY FORT")};
+            FString Buff=State->ActiveZone==7?FString(TEXT("ENEMY FORT    +100% DMG TAKEN")):
+                FString::Printf(TEXT("%s   DEF %d%%"),Zones[State->ActiveZone],State->Defense);
+            if (State->ActiveZone==6)
+                Buff+=FString::Printf(TEXT("   +%d COOL   %d RDS"),State->ExtraCooling,State->Reserve);
+            Panel(L,YShop-34*S,245*S,30*S,Ink,Mint);
+            Text(Buff,L+10*S,YShop-28*S,Mint,.72f*S);
+        }
         Panel(L,YShop,245*S,52*S,Ink,Gold);
         const FString Offer=State->AmmoWait>0 ? FString::Printf(TEXT("IN %.1fs"),State->AmmoWait) :
             (State->Shop&2)?TEXT("J  +1  $10"):(State->Shop&4)?TEXT("J  +10  $150"):TEXT("IN COMBAT");

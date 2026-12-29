@@ -78,3 +78,42 @@ r.purchased[0]=99
 assert r.order(0,1) and not r.order(0,1)
 assert r.coins[0]==790 and r.ammo[0]==1
 print("PASS competition ammo, edge-triggered purchase, six-second delivery, healing and quota")
+
+game,r=reset()
+d.xpos[game.player.base,:2]=[-11.624,0]
+tick(r,.1)
+assert r.protection[0]==.5 and r.local_shop[0]
+r.zone_control[0][0]=1
+r.base_hp[0]=4000
+d.xpos[game.player.base,:2]=[-7.45,0]
+r.heat[0]=100.
+tick(r,.2)
+assert r.zone[0]==6 and r.heat[0]==82.5 and r.reserve[0]==500
+r.ammo[0]=1
+r.fired(0,.2)
+assert r.reserve[0]==490 and r.ammo[0]==1
+d.xpos[game.player.base,:2]=[0,0]
+tick(r,.3)
+assert r.reserve[0]==0 and r.bonus_cooling[0]==0
+d.xpos[game.player.base,:2]=[-7.45,0]
+tick(r,.4)
+assert r.reserve[0]==490
+for t in (0,1):
+    d.xpos[r.drivers[t].base,:2]=[.7,-.7]
+tick(r,.5)
+assert r.zone==[0,0]
+d.xpos[game.bot.base,:2]=[6,3]
+tick(r,.6)
+assert r.protection[0]==.25
+r.zone_control[0][1]=0
+tick(r,181)
+d.xpos[game.player.base,:2]=[7.45,0]
+for i in range(1,52):
+    tick(r,181+i*.1)
+assert r.zone[0]==7 and 4.9<r.fort_progress[1]<5.2
+d.xpos[game.player.base,:2]=[0,0]
+tick(r,188)
+assert r.fort_progress[1]>4
+tick(r,190)
+assert r.fort_progress[1]==0
+print("PASS local shops, central exclusivity, fortress cooling, reserve and grace")

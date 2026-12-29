@@ -249,7 +249,7 @@ void URMUePoseReceiver::HandleDatagram(const FArrayReaderPtr& Reader, const FIPv
         for (const FRMUeBodyPose& Pose : Bodies)
         {
             Latest.Add(Pose.BodyId, Pose);
-            if (Pose.BodyId<100||Pose.BodyId>117) ++LastBodiesPerFrame;
+            if (Pose.BodyId<100||Pose.BodyId>119) ++LastBodiesPerFrame;
         }
         LatestArrivalSeconds = FPlatformTime::Seconds();
         return;
@@ -273,7 +273,7 @@ void URMUePoseReceiver::HandleDatagram(const FArrayReaderPtr& Reader, const FIPv
             for (const FRMUeBodyPose& Pose : Pair.Value)
             {
                 Latest.Add(Pose.BodyId, Pose);
-                if (Pose.BodyId<100||Pose.BodyId>117) ++Total;
+                if (Pose.BodyId<100||Pose.BodyId>119) ++Total;
             }
         }
         LastBodiesPerFrame = Total;
@@ -339,7 +339,7 @@ void URMUePoseReceiver::ApplyLatestNow()
             SimSeconds = PreviousSim + Step * Alpha;
             for (auto& Pair : Snapshot)
             {
-                if (Pair.Key>=100&&Pair.Key<=117) continue;
+                if (Pair.Key>=100&&Pair.Key<=119) continue;
                 if (const FRMUeBodyPose* P = Previous.Find(Pair.Key))
                 {
                     if ((P->Flags&1)==(Pair.Value.Flags&1))
@@ -418,6 +418,13 @@ void URMUePoseReceiver::ApplyLatestNow()
         }
         if (Team==0)
         {
+            if (const auto* Buff=Snapshot.Find(118))
+            {
+                ActiveZone=(Buff->Flags>>1)&7;
+                Defense=FMath::RoundToInt(Buff->Position.X);
+                Reserve=FMath::RoundToInt(Buff->Position.Y);
+                ExtraCooling=FMath::RoundToInt(Buff->Position.Z);
+            }
             if (const auto* Stock=Snapshot.Find(116))
             {
                 Shop=Stock->Flags;
