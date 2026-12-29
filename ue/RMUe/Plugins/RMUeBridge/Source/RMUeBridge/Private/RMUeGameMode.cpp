@@ -495,6 +495,18 @@ void ARMUeOverlay::DrawHUD()
         Text(FString::Printf(TEXT("DMG %d  K %d  CTRL %d  $%d"),State->Damage[i],State->Kills[i],State->ControlScore[i],State->Coins[i]),Lx,65*S,Dim,.73f*S);
     }
     Text(P->IsHeavyVehicle()?FString::Printf(TEXT("HITS %d"),State->Hits[0]):FString::Printf(TEXT("CELLS %d/6"),(Flags>>6)&7),X,58*S,Gold,.76f*S,true);
+    if (State->Drill)
+    {
+        const TCHAR* Tasks[]={TEXT(""),State->DrillCount?TEXT("STORE   /   RELEASE FOR 1s"):TEXT("GRIP A CELL"),
+            TEXT("ASSEMBLE AND CONFIRM"),State->DrillCount?TEXT("HITS   1 / 2"):TEXT("HITS   0 / 2")};
+        const TCHAR* Status[]={TEXT("ENTER TO START"),TEXT("LEFT"),TEXT("COMPLETE"),TEXT("FAILED   /   T RETRY")};
+        int Id=State->DrillState;
+        float Remain=Id<2 ? State->DrillLimit-State->DrillTime : State->DrillTime;
+        const float Dx=W-256*S;
+        Panel(Dx,98*S,232*S,63*S,Ink,Id==3?Red:Mint);
+        Text(Id==2?TEXT("TASK COMPLETE"):Tasks[State->Drill],Dx+12*S,106*S,White,.9f*S);
+        Text(FString::Printf(TEXT("%s    %.1f s"),Status[Id],Remain),Dx+12*S,132*S,Id==3?Red:Gold,.8f*S);
+    }
     if (State->MatchResult>=0)
     {
         Panel(X-130*S,Y-42*S,260*S,60*S,Ink,Mint);

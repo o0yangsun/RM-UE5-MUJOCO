@@ -22,7 +22,7 @@ def check():
             dst = temp.getsockname()
         cmd = [sys.executable,"-B","-X","utf8",ROOT/"bridge/mj_publisher.py","--practice",
                "--control-port",str(dst[1]),"--port",str(rx.getsockname()[1]),
-               "--hz","125","--seconds","7","--quiet"]
+               "--drill","store","--hz","125","--seconds","7","--quiet"]
         p = subprocess.Popen(cmd, cwd=work)
         samples = {}
         parts = {}
@@ -40,9 +40,10 @@ def check():
                 t = stamp/1e6
                 bodies=parts.setdefault(seq,{})
                 bodies.update({i:(flags,pos) for i,flags,pos,_ in wire.decode_bodies(packet)})
-                if len(bodies)!=82:
+                if len(bodies)!=83:
                     continue
                 del parts[seq]
+                assert bodies[120][0]&7==3 and bool(bodies[120][0]&8)==bool(bodies[43][0]&1024)
                 flags,pos = bodies[1]
                 score = (bodies[44][0]>>2)&1
                 clock = bodies[43][0]

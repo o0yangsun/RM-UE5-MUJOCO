@@ -57,6 +57,7 @@ class Launcher:
         self.player=tk.StringVar(value=self.default)
         self.opponent=tk.StringVar(value=self.default)
         self.control=tk.StringVar(value="实物控制器" if args.controller else "键盘")
+        self.drill=tk.StringVar(value="自由训练")
         self.motion=tk.StringVar(value="巡航")
         self.camera=tk.StringVar(value="双目左相机")
         self.quality=tk.StringVar(value="性能优先" if args.fast else "标准画质")
@@ -121,6 +122,7 @@ class Launcher:
         right.grid(row=0,column=1,sticky="nsew",padx=(8,0),pady=8)
         self.control_box=self.choice(right,"控制方式",self.control,["实物控制器","键盘"])
         self.camera_box=self.choice(right,"初始视角",self.camera,["双目左相机","第三人称跟随"])
+        self.drill_box=self.choice(right,"限时任务",self.drill,["自由训练"])
         self.choice(right,"画质预设",self.quality,["标准画质","性能优先"])
         tk.Checkbutton(right,text="比赛规则（限弹、购弹、兑矿解锁）",variable=self.competition,bg=PANEL,fg=TEXT,
                        activebackground=PANEL,activeforeground=TEXT,selectcolor="#26384a",
@@ -138,6 +140,9 @@ class Launcher:
         heavy=profile["layout"]=="heavy_42mm"
         self.vehicle_description.configure(text=profile["description"])
         self.control_box.configure(values=["键盘"] if heavy else ["实物控制器","键盘"])
+        options=["自由训练"]+(["60 秒命中两次"] if heavy else ["90 秒夹取储矿","180 秒装配"])
+        self.drill_box.configure(values=options)
+        if self.drill.get() not in options: self.drill.set(options[0])
         if heavy: self.control.set("键盘")
         first="炮管瞄准视角" if heavy else "双目左相机"
         self.camera_box.configure(values=[first,"第三人称跟随"])
@@ -173,6 +178,7 @@ class Launcher:
     def command(self):
         result=[sys.executable,"-B","-X","utf8","-u",str(ROOT/"tools/run_rm.py"),
                 "--player-vehicle",self.names[self.player.get()],"--opponent-vehicle",self.names[self.opponent.get()],
+                "--drill",{"自由训练":"free","90 秒夹取储矿":"store","180 秒装配":"assemble","60 秒命中两次":"hits"}[self.drill.get()],
                 "--opponent-mode",{"巡航":"patrol","静止":"stationary","机动对抗":"sparring"}[self.motion.get()],
                 "--camera","chase" if self.camera.get()=="第三人称跟随" else "stereo"]
         if self.control.get()=="实物控制器": result.append("--controller")
@@ -208,6 +214,8 @@ def main():
     if args.self_test:
         root.update_idletasks()
         assert len(app.tabs.tabs())==2 and "engineer_v27" in app.command()
+        app.drill.set("90 秒夹取储矿")
+        assert "store" in app.command()
         app.motion.set("静止");app.camera.set("第三人称跟随")
         assert "stationary" in app.command() and "chase" in app.command()
         app.motion.set("机动对抗")
@@ -216,6 +224,9 @@ def main():
         assert "--competition" in app.command()
         if "heavy_42mm" in app.profiles:
             app.player.set(app.profiles["heavy_42mm"]["name"])
+            assert "free" in app.command()
+            app.drill.set("60 秒命中两次")
+            assert "hits" in app.command()
             assert "heavy_42mm" in app.command() and "--controller" not in app.command()
         root.destroy()
         print("PASS launcher vehicle registry, control selection, key page")

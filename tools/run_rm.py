@@ -33,6 +33,7 @@ def main():
     parser.add_argument("--ue",type=Path)
     parser.add_argument("--player-vehicle",default="engineer_v27")
     parser.add_argument("--opponent-vehicle",default="engineer_v27")
+    parser.add_argument("--drill",choices=("free","store","assemble","hits"),default="free")
     parser.add_argument("--opponent-mode",choices=("patrol","stationary","sparring"),default="patrol")
     parser.add_argument("--competition",action="store_true",help="use rulebook core difficulty unlocks")
     parser.add_argument("--camera",choices=("stereo","chase"),default="stereo")
@@ -42,6 +43,8 @@ def main():
     rival,_=resolve_vehicle(args.opponent_vehicle,"opponent")
     heavy=player["layout"]=="heavy_42mm"
     rival_heavy=rival["layout"]=="heavy_42mm"
+    if args.drill!="free" and heavy!=(args.drill=="hits"):
+        parser.error("Incompatible drill and player vehicle")
     if heavy and args.controller:
         parser.error("The heavy vehicle uses keyboard/mouse aiming; select the engineering robot for the Feetech arm controller.")
     UE=resolve_ue(args.ue)
@@ -80,7 +83,7 @@ def main():
             "--practice",
             "--hz", "125", "--control-port", "45101", "--manifest", ready,
             "--player-vehicle",args.player_vehicle,"--opponent-vehicle",args.opponent_vehicle,
-            "--opponent-mode",args.opponent_mode,
+            "--opponent-mode",args.opponent_mode,"--drill",args.drill,
             *(["--competition"] if args.competition else []),
             *(["--controller-config",args.controller_config] if args.controller else []),
         ], cwd=work)

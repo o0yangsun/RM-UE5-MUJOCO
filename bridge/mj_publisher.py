@@ -62,6 +62,7 @@ def main() -> int:
     ap.add_argument("--controller-config", type=Path, help="read-only Feetech seven-axis controller")
     ap.add_argument("--player-vehicle",default="engineer_v27")
     ap.add_argument("--opponent-vehicle",default="engineer_v27")
+    ap.add_argument("--drill",choices=("free","store","assemble","hits"),default="free")
     ap.add_argument("--opponent-mode",choices=("patrol","stationary","sparring"),default="patrol")
     ap.add_argument("--competition",action="store_true",help="enforce competition core level unlock timing")
     args = ap.parse_args()
@@ -69,6 +70,10 @@ def main() -> int:
     training = None
     if args.practice:
         import practice
+        from drills import Drill
+        if args.drill!="free" and (args.player_vehicle=="heavy_42mm")!=(args.drill=="hits"):
+            ap.error("Incompatible drill and player vehicle")
+        drill=Drill(args.drill) if args.drill!="free" else None
         if not args.control_port or args.hz != 125 or args.prefix != "robot/":
             ap.error("practice requires --control-port and --hz 125 with default prefix")
         model = practice.build(True,(3.8,-4.3,-.09),args.player_vehicle,args.opponent_vehicle)
@@ -203,6 +208,7 @@ def main() -> int:
                     resetting = bool(cur_keys & 128)
                     if resetting and not reset_down:
                         training = practice.Round(model,data,args.opponent_mode,args.competition)
+                        drill=Drill(args.drill) if args.drill!='free' else None
                         car = training.player
                     reset_down = resetting
                     if resetting:
@@ -251,6 +257,9 @@ def main() -> int:
                 )
             if training:
                 payload.extend(training.referee.records(data))
+                if drill:
+                    drill.update(training,data.time)
+                    payload.append(drill.record())
             last = payload
             for pkt in P.encode_frame(seq, int(round(data.time * 1e6)), payload):
                 try:
