@@ -439,6 +439,7 @@ void ARMUeOverlay::DrawHUD()
         Panel(X-435*S,Y-235*S,870*S,470*S,Ink,Blue);
         Text(TEXT("CONTROL REFERENCE"),X,Y-218*S,White,1.55f*S,true);
         Text(P->IsHeavyVehicle()?TEXT("F1  CLOSE  /  Heavy vehicle 42 mm training"):TEXT("F1  CLOSE  /  Keyboard grip is active in both input modes"),X,Y-185*S,Mint,.88f*S,true);
+        Text(TEXT("MATCH    J   Buy ammo      /      L   Remote heal"),X,Y+196*S,Gold,.84f*S,true);
         const TCHAR* LeftKeys[]={TEXT("W A S D"),TEXT("Q / E"),TEXT("SHIFT / R"),TEXT("G / hold K"),TEXT("P / SHIFT+P"),TEXT("1-6 / [ ]"),TEXT("H")};
         const TCHAR* LeftInfo[]={TEXT("Move chassis"),TEXT("Rotate chassis"),TEXT("Boost / hold to recover"),TEXT("Grip toggle / light grip"),
             TEXT("Cell / assisted cell"),TEXT("Select / jog joint (keyboard)"),TEXT("Home arm (keyboard)")};
@@ -509,6 +510,18 @@ void ARMUeOverlay::DrawHUD()
     const bool bOver=State->ChassisWatts[0]>WattsLimit+.01f;
     const FLinearColor DriveColor=Trip?Red:bOver?Gold:Mint;
     const float EnergyTop=Top-(P->IsHeavyVehicle()?84.f:119.f)*S;
+    if (State->bCompetition)
+    {
+        const float YShop=EnergyTop-56*S;
+        Panel(L,YShop,245*S,52*S,Ink,Gold);
+        const FString Offer=State->AmmoWait>0 ? FString::Printf(TEXT("IN %.1fs"),State->AmmoWait) :
+            (State->Shop&2)?TEXT("J  +1  $10"):(State->Shop&4)?TEXT("J  +10  $150"):TEXT("IN COMBAT");
+        Text(P->IsHeavyVehicle()?FString::Printf(TEXT("AMMO %d   %s"),State->Ammo,*Offer):FString(TEXT("FIELD MEDICAL")),
+             L+12*S,YShop+5*S,White,.8f*S);
+        Text(State->HealWait>0?FString::Printf(TEXT("HEAL IN %.1fs"),State->HealWait):
+             FString::Printf(TEXT("L  HEAL $%d    %s"),50+(422-State->SecondsLeft)/3,State->Shop&4?TEXT("READY"):TEXT("IN COMBAT")),
+             L+12*S,YShop+27*S,Gold,.76f*S);
+    }
     Panel(L,EnergyTop,245*S,79*S,Ink,DriveColor);
     const FString DriveInfo=Trip ? FString::Printf(TEXT("CUT  %.1fs"),Trip*.1f) :
         (Drive&4096)?TEXT("RESCUE"):(Drive&2048)?TEXT("TIPPED"):(Drive&8192)?TEXT("OFF"):

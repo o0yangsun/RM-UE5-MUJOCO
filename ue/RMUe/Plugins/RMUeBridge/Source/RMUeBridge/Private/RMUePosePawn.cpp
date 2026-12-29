@@ -161,6 +161,8 @@ void ARMUePosePawn::Tick(float DeltaSeconds)
     if (PC != nullptr)
     {
         const bool bShift=PC->IsInputKeyDown(EKeys::LeftShift) || PC->IsInputKeyDown(EKeys::RightShift);
+        if (PC->WasInputKeyJustPressed(EKeys::J)) PressedSinceSend|=1<<22;
+        if (PC->WasInputKeyJustPressed(EKeys::L)) PressedSinceSend|=1<<23;
         Keys = PC->IsInputKeyDown(EKeys::R) ? Keys | (1<<21) : Keys & ~(1<<21);
         Keys = !bHeavyVehicle && PC->IsInputKeyDown(EKeys::K) ? Keys | (1<<20) : Keys & ~(1<<20);
         Keys = bShift ? Keys | 32768 : Keys & ~32768;

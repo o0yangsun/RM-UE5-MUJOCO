@@ -157,6 +157,7 @@ class Round:
     def control(self,data,keys,joints,connected=True,grip=None):
         if connected and keys&(1<<19) and not self.last_keys&(1<<19):
             self.referee.buy_revive(0,data.time)
+        pressed=keys&~self.last_keys if connected else 0
         self.last_keys=keys
         if self.referee.result<0:
             field_keys=keys if connected else keys&64
@@ -177,6 +178,13 @@ class Round:
         if self.training_cell and self.training_cell.visible and not self.training_cell.held and data.eq_active[self.training_cell.park]:
             self.training_cell.visible=False
         self.referee.update(data)
+        if pressed&(1<<22):
+            self.referee.order(0,data.time)
+        if pressed&(1<<23):
+            self.referee.order(0,data.time,heal=True)
+        if (self.opponent_mode!="stationary" and self.bot.heavy and self.referee.ammo[1]==0
+                and self.field.competition and self.referee.ammo_due[1] is None):
+            self.referee.order(1,data.time)
         for team,driver in enumerate((self.player,self.bot)):
             driver.chassis.enabled=(self.referee.alive(team) or
                 self.referee.result<0 and data.time<self.referee.disengage_until[team])

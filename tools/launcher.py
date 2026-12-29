@@ -20,7 +20,7 @@ ACCENT="#5dd6ff"
 
 CONTROLS=[
     ("W / A / S / D","底盘前后左右移动"),
-    ("Q / E","底盘原地旋转"),
+    ("Q / E   ·   J / L","底盘旋转   ·   比赛购弹 / 远程回血"),
     ("Shift + WASD / 按住 R","储能加速 / 自由训练翻车救援"),
     ("1–6   [ / ]","键盘模式选择和调节机械臂关节"),
     ("G / 按住 K","开合夹爪 / 降低夹持力"),
@@ -122,7 +122,7 @@ class Launcher:
         self.control_box=self.choice(right,"控制方式",self.control,["实物控制器","键盘"])
         self.camera_box=self.choice(right,"初始视角",self.camera,["双目左相机","第三人称跟随"])
         self.choice(right,"画质预设",self.quality,["标准画质","性能优先"])
-        tk.Checkbutton(right,text="比赛规则模式（按时间解锁兑矿难度）",variable=self.competition,bg=PANEL,fg=TEXT,
+        tk.Checkbutton(right,text="比赛规则（限弹、购弹、兑矿解锁）",variable=self.competition,bg=PANEL,fg=TEXT,
                        activebackground=PANEL,activeforeground=TEXT,selectcolor="#26384a",
                        font=("Microsoft YaHei UI",10)).pack(anchor="w",padx=18,pady=4)
         tk.Checkbutton(right,text="播放进场动画（Enter 可跳过）",variable=self.intro,bg=PANEL,fg=TEXT,

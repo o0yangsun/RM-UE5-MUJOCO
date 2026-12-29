@@ -66,6 +66,11 @@ class Referee:
         self.control=[0,0]
         self.coins=[800,800]
         self.income=[0,0]
+        self.ammo=[0,0]
+        self.purchased=[0,0]
+        self.ammo_due=[None,None]
+        self.heal_due=[None,None]
+        self.local_shop=[False,False]
         self.defense=[0.,0.]
         self.assembly=[[0,0,0,0],[0,0,0,0]]
         self.seen_events=0
@@ -116,7 +121,34 @@ class Referee:
 
     def can_fire(self,team):
         return (self.alive(team) and not self.overheated[team] and not self.weak[team]
+                and (not self.field.competition or not self.drivers[team].heavy or self.ammo[team]>0)
                 and not self.permanent[team] and self.clock>=self.speed_until[team])
+
+    def rested(self,t,now):
+        return self.alive(t) and now-max(self.last_shot[t],self.received[t],self.revived_at[t])>=6
+
+    def order(self,t,now,heal=False):
+        if not self.field.competition or self.field.started is None or not self.alive(t):
+            return False
+        if heal:
+            cost=50+math.ceil((420-self.field.left)/3)
+            if (not self.rested(t,now) or self.heal_due[t] is not None or
+                    self.hp[t]>=self.max_hp[t] or self.coins[t]<cost):
+                return False
+            self.heal_due[t]=now+6
+        else:
+            local=self.local_shop[t] and not self.weak[t]
+            cost,count=(10,1) if local else (150,10)
+            if (not self.drivers[t].heavy or self.coins[t]<cost or self.purchased[t]+count>100
+                    or not local and (not self.rested(t,now) or self.ammo_due[t] is not None)):
+                return False
+            self.purchased[t]+=count
+            if local:
+                self.ammo[t]+=count
+            else:
+                self.ammo_due[t]=now+6
+        self.coins[t]-=cost
+        return True
 
     def logistics(self,team):
         return .5+self.base_hp[team]/20000.
@@ -136,6 +168,7 @@ class Referee:
             self.zone_control[0][j]==team and self.zone_complete[0][j] and np.linalg.norm(p-ORIGINS[45-j][:2])<1.15 for j in range(2))
 
     def die(self,team,now):
+        self.heal_due[team]=None
         self.drivers[team].chassis.power.death(now)
         self.boost_until[team]=-1.
         self.heat[team]=0.
@@ -178,6 +211,8 @@ class Referee:
             self.permanent[team]=True
         elif speed>16.5:
             self.speed_until[team]=now+15.
+        if self.field.competition:
+            self.ammo[team]=max(0,self.ammo[team]-1)
         self.shots[team]+=1
         self.last_shot[team]=now
         self.heat[team]+=100.
@@ -243,11 +278,22 @@ class Referee:
         now=data.time
         dt=max(0.,now-self.last_tick) if self.last_tick is not None else 0.
         self.last_tick=now
+        if self.result>=0:
+            return
         self.clock=now
         tick=math.floor(now*10+1e-8)
         cycles=0 if self.cool_tick is None else max(0,tick-self.cool_tick)
         self.cool_tick=tick
         for team in range(2):
+            if self.field.competition:
+                self.local_shop[team]=self.in_own_zone(data,team) and not self.weak[team]
+                if self.ammo_due[team] is not None and now>=self.ammo_due[team]:
+                    self.ammo[team]+=10
+                    self.ammo_due[team]=None
+                if self.heal_due[team] is not None and now>=self.heal_due[team]:
+                    if self.alive(team):
+                        self.hp[team]=min(self.max_hp[team],self.hp[team]+round(.6*self.max_hp[team]))
+                    self.heal_due[team]=None
             self.heat[team]=max(0.,self.heat[team]-10.*cycles)
             if self.heat[team]==0.:
                 self.overheated[team]=False
@@ -348,6 +394,10 @@ class Referee:
             return identifier,flags,(x*.01,-y*.01,z*.01),(1.,0.,0.,0.)
         rows=[]
         for team in range(2):
+            status=1|(int(self.local_shop[team])<<1)|(int(self.rested(team,data.time))<<2)
+            due=lambda stamp: max(0.,stamp-data.time) if stamp is not None else 0.
+            rows.append(record(116+team,status|(self.purchased[team]<<3),
+                               (self.ammo[team],due(self.ammo_due[team]),due(self.heal_due[team]))))
             chassis=self.drivers[team].chassis
             power=chassis.power
             bits=(1 | (int(chassis.sprinting and not power.remaining)<<1)

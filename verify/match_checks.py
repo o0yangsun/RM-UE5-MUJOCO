@@ -49,3 +49,32 @@ for _ in range(5):
 tick(r,20)
 assert not r.can_fire(0)
 print("PASS physical burst, 10 Hz cooldown, thermal and muzzle locks")
+
+game,r=reset()
+game.projectiles.fire(d)
+assert not r.shots[0]
+game.control(d,1<<22,[0.]*6)
+game.control(d,1<<22,[0.]*6)
+assert r.coins[0]==650 and r.ammo[0]==0 and r.purchased[0]==10
+tick(r,5.99)
+assert not r.can_fire(0)
+tick(r,6)
+game.projectiles.fire(d)
+assert r.ammo[0]==9 and not r.order(0,6)
+r.hp[0]=120
+assert not r.order(0,11.99,True)
+tick(r,12)
+assert r.order(0,12,True) and r.coins[0]==596
+tick(r,18)
+assert r.hp[0]==480
+assert r.order(0,18,True)
+r.hp[0]=0
+r.die(0,19)
+assert r.heal_due[0] is None
+game,r=reset()
+d.xpos[game.player.base,:2]=[-13.201,-6.553]
+tick(r,1)
+r.purchased[0]=99
+assert r.order(0,1) and not r.order(0,1)
+assert r.coins[0]==790 and r.ammo[0]==1
+print("PASS competition ammo, edge-triggered purchase, six-second delivery, healing and quota")
