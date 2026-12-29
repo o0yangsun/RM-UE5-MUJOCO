@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RMUC · 训练复盘</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1120px;padding:3vw;background:#0b1420;color:#e8f4ff;font:15px/1.6 system-ui;font-variant-numeric:tabular-nums}
+header,nav{display:flex;align-items:center;gap:15px;flex-wrap:wrap}h1{font-size:23px;font-weight:600;margin:0 auto 0 0}
+main{display:grid;grid-template-columns:2fr 1fr;gap:16px;margin:22px 0}article,aside{background:#142335;padding:18px;border-radius:12px}
+svg{width:100%;background:#101c2b}button,select{background:#273e55;border:none;border-radius:6px;padding:8px 12px;color:white;cursor:pointer}
+button:hover,#play{background:#65e4d4;color:#081a28}input{flex:auto;accent-color:#65e4d4}small{color:#a3bace}
+#events{height:330px;overflow:auto}#events button{width:100%;text-align:left;background:transparent;border-bottom:1px solid #25384c;border-radius:0}#events button:hover{background:#25384c;color:white}
+#teams{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:20px}b{font-size:18px}#task{color:#67dfcc;margin:10px 0}
+@media(max-width:760px){main{display:block}aside{margin-top:10px}#events{height:165px}}
+</style>
+<header><h1>RMUC 2027　训练复盘</h1><select id="rounds" aria-label="轮次"></select><select id="speed" aria-label="播放速度"><option>0.5</option><option selected>1</option><option>2</option><option>5</option></select>倍速</header>
+<main><article>
+<svg viewBox="0 0 700 400" aria-label="双车位置示意图">
+<defs><pattern id="grid" width="50" height="50" patternUnits="userSpaceOnUse"><path d="M50 0H0V50" fill="none" stroke="#23354a" stroke-width="2"/></pattern></defs>
+<rect width="700" height="400" fill="url(#grid)"/>
+<g fill="#1e3549" stroke="#425a73" stroke-width="2">
+<circle cx="59" cy="200" r="34"/><circle cx="641" cy="200" r="34"/>
+<circle cx="272" cy="297" r="19"/><circle cx="428" cy="103" r="19"/>
+<rect x="300" y="166" width="100" height="68" rx="9" transform="rotate(-45 350 200)"/>
+</g><g fill="none" stroke-width="3"><polyline id="p0" stroke="#ff816f"/><polyline id="p1" stroke="#56baff"/></g>
+<circle id="c0" fill="#ff816f" r="9" stroke="white"/><circle id="c1" fill="#56baff" r="9" stroke="white"/></svg>
+<small>俯视示意 · 每格 2 米 · 轨迹显示最近 10 秒</small>
+<nav><button id="play">播放</button><input id="seek" type="range" aria-label="时间轴" value="0" min="0"><output id="clock"></output></nav>
+<div id="teams"></div></article>
+<aside><b>关键事件</b><div id="task"></div><div id="events"></div><small>选择事件跳转至对应时刻</small></aside></main>
+<script>
+const samples=__DATA__, el=id=>document.getElementById(id), seek=el("seek"), rounds=el("rounds");
+const groups=new Map();
+for(const row of samples){if(!groups.has(row[0]))groups.set(row[0],[]);groups.get(row[0]).push(row)}
+for(const [n] of groups)rounds.add(new Option("第 "+n+" 轮",n));
+let data,playing=false,last=0,position=0,job=0;
+const colors=["#ff816f","#56baff"], names=["红方","蓝方"];
+function draw(i){
+ const row=data[i]; seek.value=i;
+ el("clock").textContent=row[1].toFixed(1)+" / "+data.at(-1)[1].toFixed(1)+" s";
+ el("task").textContent=["自由训练","夹取储矿","确认装配","命中两次"][row[6]]+"　"+["","进行中","已完成","未完成"][row[7]]+"　装配 "+row[4]+(row[8]>=0?"　"+["红胜","蓝胜","平局"][row[8]]:"");
+ el("teams").innerHTML=names.map((name,t)=>{
+   const a=row[t+2], pts=data.slice(Math.max(0,i-100),i+1).map(r=>[350+25*r[t+2][0],200-25*r[t+2][1]]);
+   el("p"+t).setAttribute("points",pts.join(" "));
+   ["cx","cy"].forEach((key,j)=>el("c"+t).setAttribute(key,pts.at(-1)[j]));
+   return '<b style="color:'+colors[t]+'">'+name+'　'+a[2]+' HP</b><br>命中 '+a[4]+' / '+a[3]+'　伤害 '+a[5]+'<br>击毁 '+a[10]+'　控制 '+a[11]+'　金币 '+a[6]+'<br>'+a[7]+' W　'+a[8]+' J　电容 '+a[9]+'%<br>热量 '+a[13]+'　断电 '+a[14]+' 次';
+ }).map(s=>"<section>"+s+"</section>").join("");
+}
+function pause(){cancelAnimationFrame(job);playing=false;el("play").textContent="播放"}
+function jump(i){pause();position=data[i][1];draw(i)}
+function selectRound(){
+ data=groups.get(+rounds.value);seek.max=data.length-1;el("events").replaceChildren();
+ data.forEach((r,i)=>{
+   const prev=data[i-1], entries=[];
+   if(!i) entries.push("开始");
+   else {
+     for(let j=0;j<2;j++){
+       const a=r[j+2],b=prev[j+2];
+       if(a[2]===0 && b[2])entries.push(names[j]+"战亡");
+       if(a[2] && !b[2])entries.push(names[j]+"复活");
+       for(const [k,label] of [[4,"命中"],[14,"底盘断电"]]) if(a[k]>b[k])entries.push(names[j]+label);
+     }
+     if(r[4]>prev[4])entries.push("装配成功");
+     if(r[7]!==prev[7] && r[7]>=2)entries.push(r[7]===2?"完成任务":"任务结束");
+   }
+   if(entries.length){const b=document.createElement("button");b.textContent=r[1].toFixed(1)+" s　"+entries.join(" · ");b.onclick=()=>jump(i);el("events").append(b)}
+ });jump(data.length-1)
+}
+rounds.onchange=selectRound;seek.oninput=()=>jump(+seek.value);
+function frame(now){
+ if(!playing)return;
+ position+=(now-last)/1000*Number(el("speed").value);last=now;
+ let i=+seek.value;
+ while(i+1<data.length && data[i+1][1]<=position)i++;
+ if(i!==+seek.value)draw(i);
+ if(i===data.length-1)pause();else job=requestAnimationFrame(frame)
+}
+el("play").onclick=()=>{
+ if(playing)return pause();
+ if(+seek.value===data.length-1)jump(0);
+ playing=true;el("play").textContent="暂停";last=performance.now();job=requestAnimationFrame(frame)
+};selectRound()
+</script></html>

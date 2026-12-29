@@ -12,6 +12,7 @@ sys.path.insert(0, str(ROOT / "bridge"))
 import car_control as cc
 import protocol as wire
 from practice import STOW
+from review import render
 
 
 def check():
@@ -22,7 +23,7 @@ def check():
             dst = temp.getsockname()
         cmd = [sys.executable,"-B","-X","utf8",ROOT/"bridge/mj_publisher.py","--practice",
                "--control-port",str(dst[1]),"--port",str(rx.getsockname()[1]),
-               "--drill","store","--hz","125","--seconds","7","--quiet"]
+               "--review","track.jsonl","--drill","store","--hz","125","--seconds","7","--quiet"]
         p = subprocess.Popen(cmd, cwd=work)
         samples = {}
         parts = {}
@@ -64,6 +65,14 @@ def check():
             if p.poll() is None:
                 p.terminate()
                 p.wait()
+        report=Path(work)/"review.html"
+        trace=Path(work)/"track.jsonl"
+        with trace.open("a") as out:
+            out.write("[0,")
+        assert render(trace,report)
+        html=report.read_text(encoding="utf8")
+        assert "__DATA__" not in html and "const samples=[[1," in html
+        print("PASS recorded live review and ignored interrupted final row")
         def at(seconds):
             return samples[min(samples, key=lambda seq:abs(seq-seconds*125))]
         assert samples and len(samples)>=850, len(samples)

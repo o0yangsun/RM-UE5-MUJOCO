@@ -130,6 +130,8 @@ class Launcher:
         tk.Checkbutton(right,text="播放进场动画（Enter 可跳过）",variable=self.intro,bg=PANEL,fg=TEXT,
                        activebackground=PANEL,activeforeground=TEXT,selectcolor="#26384a",
                        font=("Microsoft YaHei UI",10)).pack(anchor="w",padx=18,pady=(16,4))
+        tk.Button(right,text="打开本地复盘目录",command=self.reviews,bg="#263c50",fg=TEXT,relief="flat",
+                  font=("Microsoft YaHei UI",9)).pack(anchor="w",padx=18,pady=2)
         self.vehicle_controls=tk.Label(right,bg=PANEL,fg=ACCENT,justify="left",font=("Microsoft YaHei UI",10))
         self.vehicle_controls.pack(anchor="w",padx=18,pady=16)
         self.player.trace_add("write",self.update_vehicle)
@@ -174,6 +176,12 @@ class Launcher:
                      wraplength=272,justify="left").pack(side="left",padx=9,fill="x",expand=True)
         container.columnconfigure(0,weight=1)
         container.columnconfigure(1,weight=1)
+
+    def reviews(self):
+        import os
+        folder=ROOT/"reports"
+        folder.mkdir(exist_ok=True)
+        os.startfile(folder)
 
     def command(self):
         result=[sys.executable,"-B","-X","utf8","-u",str(ROOT/"tools/run_rm.py"),

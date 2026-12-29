@@ -11,6 +11,8 @@ import time
 from project_env import ROOT,PROJECT,resolve_ue
 sys.path.insert(0,str(ROOT/"bridge"))
 from vehicle_profiles import resolve_vehicle
+from review import render
+from datetime import datetime
 
 
 def verify_drive_sample(log):
@@ -77,10 +79,11 @@ def main():
         env.setdefault("UE-LocalDataCachePath","D:/UE/DDC")
         env.setdefault("UE-SharedDataCachePath","D:/UE/DDC/Shared")
     with tempfile.TemporaryDirectory(prefix="rmue-") as work:
+        samples=Path(work)/"match.jsonl"
         ready = Path(work) / "bodies.json"
         pub = subprocess.Popen([
             sys.executable, "-B", "-X", "utf8", "-u", ROOT / "bridge/mj_publisher.py",
-            "--practice",
+            "--practice","--review",samples,
             "--hz", "125", "--control-port", "45101", "--manifest", ready,
             "--player-vehicle",args.player_vehicle,"--opponent-vehicle",args.opponent_vehicle,
             "--opponent-mode",args.opponent_mode,"--drill",args.drill,
@@ -154,6 +157,12 @@ def main():
             if pub.poll() is None:
                 pub.terminate()
                 pub.wait()
+            output=ROOT/"reports"/datetime.now().strftime("RM-%Y%m%d-%H%M%S-%f.html")
+            try:
+                if render(samples,output):
+                    print("Review saved",output)
+            except OSError as exc:
+                print("Could not save review",exc,file=sys.stderr)
 
 
 if __name__ == "__main__":

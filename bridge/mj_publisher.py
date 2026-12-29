@@ -62,6 +62,7 @@ def main() -> int:
     ap.add_argument("--controller-config", type=Path, help="read-only Feetech seven-axis controller")
     ap.add_argument("--player-vehicle",default="engineer_v27")
     ap.add_argument("--opponent-vehicle",default="engineer_v27")
+    ap.add_argument("--review",type=Path)
     ap.add_argument("--drill",choices=("free","store","assemble","hits"),default="free")
     ap.add_argument("--opponent-mode",choices=("patrol","stationary","sparring"),default="patrol")
     ap.add_argument("--competition",action="store_true",help="enforce competition core level unlock timing")
@@ -71,6 +72,8 @@ def main() -> int:
     if args.practice:
         import practice
         from drills import Drill
+        from review import Recorder
+        recorder=Recorder(args.review) if args.review else None
         if args.drill!="free" and (args.player_vehicle=="heavy_42mm")!=(args.drill=="hits"):
             ap.error("Incompatible drill and player vehicle")
         drill=Drill(args.drill) if args.drill!="free" else None
@@ -260,6 +263,8 @@ def main() -> int:
                 if drill:
                     drill.update(training,data.time)
                     payload.append(drill.record())
+                if recorder:
+                    recorder.sample(training,data,drill)
             last = payload
             for pkt in P.encode_frame(seq, int(round(data.time * 1e6)), payload):
                 try:
